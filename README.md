@@ -1,6 +1,79 @@
-# J Band V1 — standalone beta candidate
+# J Band V1 — complete and deployed
 
-Private worship-band library and program planner. React, TypeScript, Vite, Supabase Auth/Postgres/Realtime and a PWA shell. **This is not yet a verified deployable beta**: the repository was inaccessible, no Supabase project was provided, the SQL has not been applied to a Supabase project, and authenticated CRUD, RLS, concurrency and live two-device synchronization have not been verified against Supabase. Complete the verification checklist below before real use. CSS is custom rather than the requested Tailwind; long chord/lyric lines scroll inside the reader.
+Private worship-band library and program planner. "J" stands for Jesus.
+
+J Band is a private music and event management app for one worship band: one place for songs, lyrics and chords, rehearsals, programs and setlists, instead of scattered documents and messaging apps. It works on desktop and mobile and can be installed on a phone like a normal app.
+
+**Stack:** React + TypeScript, Vite 6.4.5, CSS-based responsive interface, PWA. Supabase (PostgreSQL 17, Supabase Auth, Row Level Security, PostgreSQL RPC functions, Supabase Realtime Broadcast). Cloudflare Pages, HTTPS, with separate testing and production deployments. Free / low-cost infrastructure.
+
+**This repository is public code. The app itself is private:** one shared band account, public sign-up disabled, and unauthorized accounts cannot access band data. Never put a password, secret key, or service-role key in this repository or in frontend environment variables — only the Supabase publishable/anon key belongs in the browser build, and Row Level Security is the security boundary.
+
+## Status — V1 complete (November 2026)
+
+V1 is functionally complete and deployed, and was tested in production by the owner.
+
+Owner-verified in production:
+
+- Private login, persistent sessions, and logout
+- Home, song creation and saving
+- Desktop and phone use, and installable on a phone in a standalone window
+- Song changes syncing between devices, with Realtime showing "Live"
+- Calendar and programs, and setlist functionality
+
+Development test reports (Codex-reported, not independent proof): 42 unit tests and 17 mocked Playwright tests, plus local PostgreSQL security verification and music parsing/transposition checks.
+
+### Not in V1, and still to verify
+
+- Member selection and My Space are not completed V1 features (early prototypes only). There are no individual member accounts or permissions, and a shared account cannot identify individual edits.
+- Full offline song access is **not** a verified V1 feature. Internet is required for band data; the service worker caches only the application shell.
+- A final live security audit is still pending, including negative authorization testing (an unauthorized account must not access band data), logout/session-expiry checks, and account-recovery tests.
+- Separate iOS / iPhone and Safari testing has not been documented.
+- Complex chord formatting still needs edge-case testing, and simultaneous-edit conflict handling, network interruptions, and Realtime reconnection still need testing in practice.
+- No native Android/iOS apps, no automatic scrolling or advanced performance controls, no financial/payment management, and no advanced analytics.
+
+## Features
+
+### Songs
+
+- Add, edit, and delete songs; search by title or artist
+- Song metadata, original key, and tempo (BPM)
+- Multiple versions of a song, with lyrics and chords
+- Paste lyrics and chords into the editor, with a formatted preview
+- Open song versions in a performance-friendly reader
+
+### Chords and transposition
+
+- Chord-aware display, change the displayed key, transpose up/down, reset to original
+- Font-size adjustment, with a warning when transposition may affect spacing/alignment
+
+### Performance mode
+
+- Minimal dark interface, large readable lyrics and chords, adjustable font, transposition, fullscreen option, wake-lock where permitted, previous/next song navigation
+- Pure black, no glass effects behind lyrics — readability over decoration
+
+### Programs, setlists, and calendar
+
+- Create, edit, and delete programs (name, date/time, location, notes), with upcoming and past views
+- Setlists: add songs, select versions, choose display keys, arrange order, save, and open songs in the reader
+- Browse programs by date, create programs for selected dates, and view upcoming and historical events
+
+### Realtime
+
+- Supabase Realtime via a private, payload-free Broadcast channel on topic `jband-changes`. Clients fetch an updated snapshot via `get_band_snapshot` on a notification. No private song content is sent in Realtime events.
+- Band tables are deliberately kept out of the Postgres Changes publication, because its DELETE notifications are not protected by row-level filtering.
+
+## Database
+
+5 tables: `band_authorized_accounts` (access allowlist), `songs`, `song_versions`, `programs`, `program_songs`.
+
+RPCs: `is_band_member`, `save_song`, `save_program`, `delete_band_item`, `get_band_snapshot`.
+
+Row Level Security is enabled on all 5 tables. Direct client writes are restricted; mutations go through authorized functions, with revision checks for conflicting edits.
+
+Environments must stay separate. Never copy test data into production without approval, and never experiment directly in production.
+
+- **Test:** Supabase project `jband-test`, test site `https://jband-app.pages.dev`
+- **Production:** Supabase project `jband-prod`, Mumbai region. Production migration `jband_initial` (version `20261107131239`) was applied successfully, without copying testing data.
 
 ## Project structure
 
@@ -15,14 +88,16 @@ public/              manifest, icons and shell-only service worker
 tests/               mocked browser workflows and local database harness
 ```
 
+CSS is custom rather than Tailwind; long chord/lyric lines scroll inside the reader.
+
 ## Local setup
 
 Requires Node 20+ and npm. Run `npm ci`, copy `.env.example` to `.env.local`, and fill in the project URL and **publishable/anon** key. Never put a service-role/secret key or a password in Vite variables. Run `npm run dev`. An unset configuration shows a setup message. The public key is intentionally visible in the browser; RLS is the security boundary.
 
-## Supabase setup (owner action; use a fresh project)
+## Supabase setup (owner action; use a fresh project for a new install)
 
 1. Create a Supabase project; secure its dashboard and enable backups appropriate to your needs. In Authentication settings disable public sign-ups, including all unnecessary providers. Configure email/password login. Use Authentication > Users to create the single shared account securely, with a strong password, and communicate credentials privately. Never put credentials in source code.
-2. After approving a database change, apply `supabase/migrations/202611060001_initial.sql` through the SQL editor or a migration workflow as a privileged owner. **No remote migrations have been run by this project.** The migration uses private Realtime Broadcast and requires the Supabase `realtime.messages`, `realtime.topic()` and `realtime.send()` resources. **Do not add private band tables to the Postgres Changes publication**: its DELETE notifications are not protected by row-level filtering. Enable private Realtime channels and check all existing Realtime policies for permissive access. If the project differs, review and adapt before applying.
+2. After approving a database change, apply the migration through the SQL editor or a migration workflow as a privileged owner. **Do not re-run a migration on a project where it has already been applied, and do not edit migration history:** prepare and review a separate forward-only migration against that project's actual state. The migration uses private Realtime Broadcast and requires the Supabase `realtime.messages`, `realtime.topic()` and `realtime.send()` resources. **Do not add private band tables to the Postgres Changes publication**: its DELETE notifications are not protected by row-level filtering. Enable private Realtime channels and check all existing Realtime policies for permissive access. If the project differs, review and adapt before applying.
 3. Obtain the shared account UUID from Authentication > Users, then run as database owner (replace with that actual UUID):
    ```sql
    insert into public.band_authorized_accounts(user_id) values ('<shared-account-uuid>');
@@ -33,7 +108,7 @@ Requires Node 20+ and npm. Run `npm ci`, copy `.env.example` to `.env.local`, an
 
 ## Cloudflare Pages
 
-After owner's approval to push and deploy, connect the intended GitHub repository (the standalone workspace is not integrated with it). Use framework preset Vite, build command `npm run build`, output directory `dist`, Node 20 or later, and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as build environment variables. Deploy over HTTPS. Set appropriate Supabase authentication URL settings if needed. Verify the deployed URL and perform the checklist before sharing credentials.
+Use framework preset Vite, build command `npm run build`, output directory `dist`, Node 20 or later, and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as build environment variables. Deploy over HTTPS, with separate test and production deployments. Set appropriate Supabase authentication URL settings if needed. Verify the deployed URL before sharing credentials.
 
 ## Usage
 
@@ -45,32 +120,29 @@ After owner's approval to push and deploy, connect the intended GitHub repositor
 
 ## Validation and known limitations
 
-`npm run build`, `npm test`, `npx playwright install --with-deps chromium`, `npm run test:e2e`. Browser tests check the login page at 360, 375, 390, 428, 768 and 1440px and several authenticated screens at 360px, using a mock endpoint. They do not verify real authentication or backend interactions. The unit suite tests parser and transpose cases; browser workflows use an in-memory HTTP mock, not Supabase. The separate local PostgreSQL script exercises RLS and transactional routines using a simplified Supabase auth harness. Real Supabase end-to-end tests, actual cross-device Realtime, reconnection, deployed permissions and physical-device tests are still needed.
+`npm run build`, `npm test`, `npx playwright install --with-deps chromium`, `npm run test:e2e`. Browser tests check the login page at 360, 375, 390, 428, 768 and 1440px and several authenticated screens at 360px, using a mock endpoint. They do not verify real authentication or backend interactions. The unit suite tests parser and transpose cases; browser workflows use an in-memory HTTP mock, not Supabase. The separate local PostgreSQL script exercises RLS and transactional routines using a simplified Supabase auth harness. Real Supabase end-to-end tests, actual cross-device Realtime, reconnection, deployed permissions and physical-device tests are still needed for the hardening items listed above.
 
-Chord placement uses a monospaced, whitespace-based representation, not a structured grapheme-aware notation engine. Adjacent expanding chords can overlap or shift; ChordPro chords at the same position, complex Unicode shaping (including Malayalam), and ambiguous mixed chord/lyric lines may not align precisely. Manually inspect and correct the editable content, and test songs on actual devices before performance. Transposition changes only lines identified as chord-only, and returns the original content unchanged in storage. This app is not suitable for production until its import alignment, all mandatory end-to-end tests, database migration and security policies are verified and any failures fixed. No claims of offline song access or tested device installation are made.
-
-### Required pre-release checklist
-
-- Run migration in an approved test project, verify RLS for anonymous, unauthorized authenticated, and authorized sessions; confirm no secrets exposed and public sign-up disabled.
-- Exercise create/edit/delete/search/version operations and persistence, including deletion restrictions.
-- Exercise all importer formats, malformed content, Unicode rendering, and transpose in browser on real iPhone and Android.
-- Create/edit/delete events, reorder/remove/version/key setlist items, navigate songs, and confirm saved persistence.
-- Use two independently signed-in devices to verify songs, programs, calendar, reconnect refresh, no duplicate lists, and stale edits/deletes. Verify private Realtime Broadcast authorization, RLS, and that band tables are absent from the Postgres Changes publication.
-- Check authenticated screens and keyboard/safe-area behavior at all requested viewports and on physical devices; verify install and shell caching under HTTPS.
-
-
-## Phase 2 review and test notes
-
-See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for owner actions and two-device verification. Changes to the initial migration are intended for a **fresh, unapplied** project. If the previous migration has already been applied anywhere, do not re-run it or edit migration history: prepare and review a separate forward-only migration against that project's actual state.
-
-## Phase 3 Realtime and local verification
-
-The app uses a private `jband-changes` Broadcast channel. Statement triggers send only `{}` as an invalidation; the client refetches through an allowlist-checked snapshot RPC on a notification, successful subscription, foreground and online event. Direct table reads are protected by RLS. Old subscriptions are cleaned up on session changes and fetched lists replace the previous lists. The migration deliberately keeps private tables out of the `supabase_realtime` Postgres Changes publication because DELETE events are not row-filtered. See the [Supabase Postgres Changes documentation](https://supabase.com/docs/guides/realtime/postgres-changes) and [Realtime Authorization](https://supabase.com/docs/guides/realtime/authorization). In Realtime settings disable public access and review *all* `realtime.messages` policies: permissive policies combine with OR, so another broad policy could expose the topic. Do not assume topic secrecy is security. Validate as anonymous, unrelated authenticated and authorized accounts on an actual project. No Supabase Realtime connection has been verified.
-
-The Phase 3 local run: 21 Vitest tests; 15 Playwright tests using a mock HTTP backend; and `tests/local-db.sql` against disposable PostgreSQL 17 with simulated auth, messages and `realtime.send`. The database test checks RLS, ACLs, SQL RPC conflicts, atomic rollback, private-message policy and publication capability; it does not replicate Supabase Auth, Realtime, JWT verification, network delivery, or concurrency under parallel real connections. `npm audit` reported zero advisories. SQL notifications and subscription/reconnection still need actual Supabase validation. The stable snapshot RPC returns all four lists in one database statement; real concurrent behavior still needs testing.
-
-To reproduce local SQL tests, on a **disposable local PostgreSQL cluster only**, run `tests/local-setup.sql`, the migration, then `tests/local-db.sql` as a local database owner with `psql -v ON_ERROR_STOP=1`. This harness creates cluster-wide roles and a fake Realtime schema; never run it on Supabase or production. The tests roll back their fixture data.
+Chord placement uses a monospaced, whitespace-based representation, not a structured grapheme-aware notation engine. Adjacent expanding chords can overlap or shift; ChordPro chords at the same position, complex Unicode shaping (including Malayalam), and ambiguous mixed chord/lyric lines may not align precisely. Manually inspect and correct the editable content, and test songs on actual devices before performance. Transposition changes only lines identified as chord-only, and returns the original content unchanged in storage.
 
 The browser can preserve unsaved changes on a rejected save, but session expiry, browser crashes, forced reloads, and operating-system termination can still lose drafts. Realtime-triggered refresh is not proven under high-volume events or mobile reconnects; list reads use a single stable SQL snapshot, but lost notifications can still leave a device stale until a refresh. Always verify live behavior before use.
 
+## Pre-release checklists (historical)
+
+[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and [SUPABASE_TEST_PLAN.md](SUPABASE_TEST_PLAN.md) are the pre-release owner checklists, written before V1 was deployed. Their "do not use real band data until this checklist passes" warnings are superseded by the V1 status above; they are kept here as the record of what was checked before release. Changes to the initial migration are intended for a **fresh, unapplied** project. If the previous migration has already been applied anywhere, do not re-run it or edit migration history: prepare and review a separate forward-only migration against that project's actual state.
+
+## Realtime notes
+
+The app uses a private `jband-changes` Broadcast channel. Statement triggers send only `{}` as an invalidation; the client refetches through an allowlist-checked snapshot RPC on a notification, successful subscription, foreground and online event. Direct table reads are protected by RLS. Old subscriptions are cleaned up on session changes and fetched lists replace the previous lists. The migration deliberately keeps private tables out of the `supabase_realtime` Postgres Changes publication because DELETE events are not row-filtered. See the [Supabase Postgres Changes documentation](https://supabase.com/docs/guides/realtime/postgres-changes) and [Realtime Authorization](https://supabase.com/docs/guides/realtime/authorization). In Realtime settings disable public access and review *all* `realtime.messages` policies: permissive policies combine with OR, so another broad policy could expose the topic. Do not assume topic secrecy is security. Validate as anonymous, unrelated authenticated and authorized accounts on an actual project.
+
 For the latest test execution and exact owner-approved live test procedures, see [SUPABASE_TEST_PLAN.md](SUPABASE_TEST_PLAN.md). Foreground, online, subscription and notification refreshes are coalesced while a request is in flight; stale responses and old-session responses are suppressed. Live delivery and browser lifecycle behavior require actual device tests.
+
+## Project rules
+
+- Do not overwrite the production database, and do not experiment directly in production.
+- Do not copy testing data into production without approval.
+- Do not change production authentication without approval.
+- Do not redesign the existing UI without approval.
+- Do not expose passwords, access tokens, or secret keys.
+- Avoid paid infrastructure unless explicitly approved.
+- Keep development changes small and testable, and test new features before a production release.
+- Do not automatically implement V2 features.
