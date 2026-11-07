@@ -1,0 +1,2 @@
+import {test,expect} from '@playwright/test';
+for(const width of [360,375,390,428,768,1440]) test(`login fits at ${width}px`,async({page})=>{await page.setViewportSize({width,height:800});await page.goto('/');await expect(page.getByRole('heading',{name:/Music brings/})).toBeVisible();await expect(page.getByLabel('Band email')).toBeVisible();await expect(page.getByRole('button',{name:/Sign in/})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)});

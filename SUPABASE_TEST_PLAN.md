@@ -1,0 +1,32 @@
+# Fresh Supabase test preparation — approval required
+
+No remote migration, user creation, or live test has been performed. Use a disposable **test** project and synthetic data. Obtain the owner's approval before creating users, applying SQL, making remote writes, exposing a live test URL, or deploying. Never run local test harness `tests/local-setup.sql` against Supabase.
+
+## Setup
+
+1. Create a new Supabase test project in an owner-controlled organization. From its Connect/API settings record its URL and publishable/anon key. Keep the secret/service-role key and database password out of browsers, source, logs, screenshots, and chat.
+2. In Authentication settings disable public sign-ups and anonymous sign-ins, leave email/password enabled, and disable unused providers. Under Authentication > Users, after approval create two confirmed synthetic accounts: one intended shared band account and one unrelated account. Store passwords securely. Record only the band account's UUID for the next step.
+3. Review `supabase/migrations/202611060001_initial.sql`. With approval, apply it **once** to the empty test database as the project owner. It requires Supabase's existing `realtime.messages`, `realtime.topic()` and `realtime.send()`; verify errors and rollback if the migration is incompatible. If any earlier migration ran, stop and create a separately reviewed forward migration; do not replay/edit applied migration history.
+4. In the SQL editor, with owner approval, insert the actual band user UUID into `public.band_authorized_accounts` (not the unrelated user's UUID). The statement is in `RELEASE_CHECKLIST.md`. Verify the table has no other rows. The dashboard/owner bypasses RLS; never use owner SQL query results as proof of client authorization.
+5. Enable Realtime and disable **Allow public access** in Realtime settings. Review *all* policies on `realtime.messages`, because permissive policies OR together. Verify no broad policy grants the topic to unauthenticated or unrelated users. In Database replication/publications confirm none of `songs`, `song_versions`, `programs`, `program_songs` is in `supabase_realtime`, including via a FOR ALL TABLES publication. Do not enable Postgres Changes for them: DELETE messages are not RLS-filtered.
+6. Locally, run `npm ci`, copy `.env.example` to `.env.local`, and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the test URL and public key. Run `npm run dev`. `.env.local` is ignored; don't share or commit it. A second physical device needs a reachable HTTPS test frontend, which requires separate owner approval for a secure temporary hosting arrangement; do not use an unsafe local tunnel as a substitute for approval.
+
+## Authorization tests (use separate browser contexts or API clients with the public key)
+
+First create a recognizable synthetic song, version, program and setlist as the authorized account so an empty query is meaningful. Use no real band content. Then test each case below with actual user JWTs; inspect HTTP status *and* response content and do not print tokens or passwords:
+
+- **Anonymous:** select `songs`, `song_versions`, `programs`, `program_songs`: zero rows or permission denial. Invoke `get_band_snapshot`, `save_song`, `save_program`, and `delete_band_item`: permission denial. Try direct insert/update/delete on all four tables: denied. The account allowlist table must be inaccessible. Attempt to join private Broadcast topic `jband-changes`: denied.
+- **Unrelated confirmed authenticated user:** sign in successfully but receive the app's Access unavailable screen. Repeat all table reads, all four RPCs and direct writes above; rows must remain invisible, writes must fail, and the private topic must be denied. For RPCs the app-specific authorization check should reject even if EXECUTE is granted to authenticated. Do not treat a timeout or network error as proof of a policy denial.
+- **Authorized shared account:** confirm the synthetic rows are readable and `get_band_snapshot` succeeds; direct table insert/update/delete remains denied. Save through RPC/app, then read back and verify revision increases. The private topic must join. Attempt stale/null revisions in a disposable draft and confirm a conflict; verify failed updates leave all metadata and setlist items unchanged. Verify FK restrictions and explicit delete confirmation.
+- Monitor Realtime logs and inspect `realtime.messages` policies and function grants. The trigger sends only `{}` on private `jband-changes`; verify no lyric, title, row ID or other band data appears in payloads. Because `realtime.send` or delivery may fail independently of the original transaction, confirm delivery end to end, not only SQL success.
+
+If an unauthorized write unexpectedly succeeds, stop immediately, record it as a release-blocking failure, preserve relevant diagnostics without secrets, and clean the synthetic record as project owner. Do not continue with real data.
+
+## Two-device test (after owner approves reachable test hosting)
+
+1. Sign in on both devices with the shared synthetic account. Confirm private channel join succeeds and the UI shows Live. Observe actual inserts, updates, and deletes, not just initial fetches.
+2. On A create and edit a song/version; B must see changes without a manual refresh. On B create/edit/delete a program and change/reorder/remove setlist items; A must update without duplicates. Open setlists and check ordering and display keys. Repeat with roles reversed.
+3. Put B in the background (keep its network connected), edit on A, then foreground B; confirm the latest snapshot appears. Repeat with B offline and back online; verify reconnect/subscription refresh and no duplicates. Include iOS and Android browser versions, sleeping/waking, session token refresh and sign-out.
+4. Open the same song draft on A and B. Save on A, then save stale B: B must receive a conflict and retain its draft; copy/reconcile and retry. Repeat for program order and stale deletion. Refresh both devices and confirm persistence.
+5. Test an unrelated account and an anonymous browser concurrently; neither may see private tables, join the private topic or receive private invalidations. If connectivity breaks, distinguish a network failure from an authorization denial.
+6. Record device models, OS/browser versions, event type, timestamps, expected/observed results and blockers. Remove synthetic data. A successful local mock is not a substitute for these tests.

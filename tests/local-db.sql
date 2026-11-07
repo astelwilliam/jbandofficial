@@ -1,0 +1,75 @@
+-- Local PostgreSQL security/transaction test; run on a disposable database AFTER the migration.
+-- The local harness supplies auth.uid(), Supabase roles and an empty realtime publication.
+begin;
+do $$ declare t text; begin
+ foreach t in array array['band_authorized_accounts','songs','song_versions','programs','program_songs'] loop
+  if not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname=t and c.relrowsecurity) then raise exception 'RLS missing on %', t; end if;
+ end loop;
+ if exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename in ('songs','song_versions','programs','program_songs')) then raise exception 'private tables exposed to Postgres Changes'; end if;
+ if has_function_privilege('anon','public.get_band_snapshot()','execute') or has_function_privilege('authenticated','public.notify_band_change()','execute') or has_function_privilege('anon','public.save_program(uuid,integer,text,timestamptz,text,text,jsonb)','execute') or has_function_privilege('anon','public.is_band_member()','execute') or has_function_privilege('authenticated','public.bump_revision()','execute') then raise exception 'function execution privilege leaked'; end if;
+ if has_table_privilege('authenticated','public.band_authorized_accounts','select') or has_table_privilege('authenticated','public.songs','update') or has_table_privilege('authenticated','public.program_songs','insert') then raise exception 'direct table privilege leaked'; end if;
+ if not has_table_privilege('authenticated','public.songs','select') then raise exception 'authorized role cannot select songs'; end if;
+end $$;
+-- Capability check on disposable local PostgreSQL only; never publish private tables in Supabase.
+alter publication supabase_realtime add table public.songs,public.song_versions,public.programs,public.program_songs;
+do $$ begin if (select count(*) from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename in ('songs','song_versions','programs','program_songs'))<>4 then raise exception 'local publication capability check failed';end if;end $$;
+alter publication supabase_realtime drop table public.songs,public.song_versions,public.programs,public.program_songs;
+insert into auth.users(id) values ('11111111-1111-1111-1111-111111111111'),('22222222-2222-2222-2222-222222222222');
+insert into public.band_authorized_accounts values ('11111111-1111-1111-1111-111111111111');
+select set_config('realtime.test.topic','jband-changes',true);
+-- Simulate Supabase projects where anon has default SELECT grants; RLS still blocks rows.
+grant select on public.songs,public.song_versions,public.programs,public.program_songs to anon;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111',true);
+do $$ declare sid uuid; vid uuid; pid uuid; saved uuid; n integer; begin
+ if not public.is_band_member() then raise exception 'authorized user rejected'; end if;
+ if jsonb_array_length(public.get_band_snapshot()->'songs')<>0 then raise exception 'snapshot should start empty';end if;
+ sid:=public.save_song(null,0,'Grace','Artist','G',120,null,0,'Original','G','G   Em\nMy song','raw');
+ select id into vid from public.song_versions where song_id=sid;
+ if vid is null then raise exception 'version not created'; end if;
+ saved:=public.save_song(sid,1,'Amazing Grace','Artist','G',120,vid,1,'Original','G','G\nAmazing','raw');
+ if saved<>sid or not exists(select 1 from public.songs where title ilike '%grace%' and revision=2) then raise exception 'edit/search failed'; end if;
+ begin perform public.save_song(sid,1,'LOST','Artist','G',120,vid,1,'Original','G','lost','raw');raise exception 'stale song write allowed'; exception when raise_exception then if sqlerrm not like 'CONFLICT:%' then raise; end if; end;
+ begin perform public.save_song(sid,null,'LOST','Artist','G',120,vid,2,'Original','G','lost','raw');raise exception 'null revision allowed'; exception when raise_exception then if sqlerrm not like 'CONFLICT:%' then raise; end if; end;
+ begin update public.songs set title='bypass' where id=sid;raise exception 'direct writes allowed'; exception when insufficient_privilege then null; end;
+ pid:=public.save_program(null,0,'Fort Kochi','2026-12-05 12:30:00+00','Fort Kochi','',jsonb_build_array(jsonb_build_object('song_id',sid,'song_version_id',vid,'display_key','A'),jsonb_build_object('song_id',sid,'song_version_id',vid,'display_key','G')));
+ if (select count(*) from public.program_songs where program_id=pid)<>2 then raise exception 'setlist insert failed'; end if;
+ begin insert into public.program_songs(program_id,song_id,song_version_id,position,display_key) values(pid,sid,vid,9,'C');raise exception 'direct setlist write allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.save_program(pid,1,'PARTIAL','2026-12-05 12:30:00+00','','',jsonb_build_array(jsonb_build_object('song_id',sid,'song_version_id','33333333-3333-3333-3333-333333333333','display_key','G')));raise exception 'invalid version accepted'; exception when foreign_key_violation then null; end;
+ if (select title from public.programs where id=pid)<>'Fort Kochi' or (select count(*) from public.program_songs where program_id=pid)<>2 then raise exception 'failed program save was not atomic'; end if;
+ saved:=public.save_program(pid,1,'Updated','2026-12-05 12:30:00+00','','',jsonb_build_array(jsonb_build_object('song_id',sid,'song_version_id',vid,'display_key','G'),jsonb_build_object('song_id',sid,'song_version_id',vid,'display_key','A')));
+ if (select display_key from public.program_songs where program_id=pid and position=0)<>'G' then raise exception 'reorder failed';end if;
+ if (public.get_band_snapshot()->'programs'->0->>'revision')::int<>2 or public.get_band_snapshot()->'program_songs'->0->>'display_key'<>'G' then raise exception 'snapshot mismatch';end if;
+ begin perform public.save_program(pid,1,'LOST','2026-12-05 12:30:00+00','','','[]');raise exception 'stale program write allowed'; exception when raise_exception then if sqlerrm not like 'CONFLICT:%' then raise; end if; end;
+ begin perform public.delete_band_item('songs',sid,2);raise exception 'referenced song deleted'; exception when foreign_key_violation then null; end;
+ if public.delete_band_item('programs',pid,1) then raise exception 'stale delete allowed'; end if;
+ select count(*) into n from realtime.messages;
+ if not public.delete_band_item('programs',pid,2) then raise exception 'program delete failed';end if;
+ if (select count(*) from realtime.messages)<=n then raise exception 'delete invalidation missing';end if;
+ if not public.delete_band_item('songs',sid,2) then raise exception 'song delete failed';end if;
+ if exists(select 1 from public.song_versions where song_id=sid) then raise exception 'version not cascaded'; end if;
+ if not exists(select 1 from realtime.messages where event='changed' and private and payload='{}'::jsonb) then raise exception 'private invalidation missing'; end if;
+ -- Leave a row to check RLS below.
+ sid:=public.save_song(null,0,'Private','', 'C',null,null,0,'Original','C','C','C');
+ select id into vid from public.song_versions where song_id=sid;
+ perform public.save_program(null,0,'Private program',now(),'','',jsonb_build_array(jsonb_build_object('song_id',sid,'song_version_id',vid,'display_key','C')));
+end $$;
+select set_config('request.jwt.claim.sub','22222222-2222-2222-2222-222222222222',true);
+do $$ begin
+ if public.is_band_member() then raise exception 'nonmember authorized'; end if;
+ begin perform public.get_band_snapshot();raise exception 'nonmember snapshot access';exception when insufficient_privilege then null;end;
+ if exists(select 1 from realtime.messages) then raise exception 'nonmember broadcast access'; end if;
+ if exists(select 1 from public.songs) or exists(select 1 from public.song_versions) or exists(select 1 from public.programs) or exists(select 1 from public.program_songs) then raise exception 'RLS leaked rows'; end if;
+ begin perform public.save_program(null,0,'bad',now(),'','','[]'::jsonb);raise exception 'nonmember program write';exception when insufficient_privilege then null;end;
+ begin perform public.delete_band_item('songs','11111111-1111-1111-1111-111111111111',1);raise exception 'nonmember delete';exception when insufficient_privilege then null;end;
+ begin perform public.save_song(null,0,'bad','','C',null,null,0,'Original','C','C','C');raise exception 'nonmember wrote'; exception when insufficient_privilege then null;end;
+end $$;
+reset role;
+set local role anon;
+do $$ begin
+ if exists(select 1 from public.songs) or exists(select 1 from public.song_versions) or exists(select 1 from public.programs) or exists(select 1 from public.program_songs) then raise exception 'anonymous read leaked'; end if;
+ begin perform public.get_band_snapshot();raise exception 'anonymous snapshot access';exception when insufficient_privilege then null;end;
+ if exists(select 1 from realtime.messages) then raise exception 'anonymous broadcast access'; end if;
+ begin perform public.is_band_member(); raise exception 'anon executed member check'; exception when insufficient_privilege then null;end;
+end $$;
+rollback;
