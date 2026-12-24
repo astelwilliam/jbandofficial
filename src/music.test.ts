@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parsePaste,transposeChord,renderTransposed,semitones,hasTranspositionCollision,serializeParsed} from './music';
+import {parsePaste,transposeChord,transposeKey,usesFlats,renderTransposed,semitones,hasTranspositionCollision,serializeParsed} from './music';
 
 describe('transpose',()=>{
  it.each([['G',2,'A'],['Em',2,'F#m'],['C',2,'D'],['G/B',2,'A/C#'],['Cmaj7',2,'Dmaj7'],['Dsus4',-2,'Csus4'],['Fdim',2,'Gdim'],['Bb',2,'C'],['F#m7',1,'Gm7'],['C/E',-1,'B/D#']])('%s by %i → %s',(c,n,want)=>expect(transposeChord(c,n)).toBe(want));
@@ -15,6 +15,18 @@ describe('smart paste',()=>{
  it('preserves Malayalam, English, emoji and combining text exactly',()=>{const x='എന്റെ ഗാനം 🙏 café e\u0301';expect(parsePaste(x).lines[0].text).toBe(x);expect(parsePaste('[G]എന്റെ').warnings.join()).toMatch(/Unicode/)});
  it('warns and preserves ambiguous and malformed input',()=>{const p=parsePaste('G hello world\n{broken}\n[H]line');expect(p.warnings.length).toBeGreaterThan(0);expect(p.lines.map(x=>x.text)).toEqual(['G hello world','{broken}','[H]line'])});
  it('keeps explicit chord spaces and empty lines',()=>{const p=parsePaste('   G      D\nhello there\n\n');expect(p.lines[0].text).toBe('   G      D');expect(p.lines.slice(2).map(x=>x.kind)).toEqual(['blank','blank'])});
+});
+
+describe('correct key and chord names',()=>{
+ const inKey=(from:string,to:string,line:string)=>renderTransposed(line,semitones(from,to),usesFlats(to));
+ it.each([['G','F','G C D Em','F Bb C Dm'],['C','F','C F G Am Dm','F Bb C Dm Gm'],['G','Eb','G C D/F# Em','Eb Ab Bb/D Cm'],['G','Bb','G C D Em','Bb Eb F Gm'],['A','E','A D E F#m','E A B C#m'],['C','G','C F G Am','G C D Em'],['Bb','D','Bb Eb F Gm','D G A Bm']])('%s to %s: %s',(from,to,line,want)=>expect(inKey(from,to,line).split(/\s+/).join(' ')).toBe(want));
+ it('walks through the keys musicians use, and back',()=>{let k='G';const up=[k];for(let i=0;i<12;i++){k=transposeKey(k,1);up.push(k)}expect(up.join(' ')).toBe('G Ab A Bb B C Db D Eb E F F# G');for(let i=0;i<12;i++)k=transposeKey(k,-1);expect(k).toBe('G');expect(transposeKey('Db',0)).toBe('Db');expect(transposeKey('G#',2)).toBe('Bb');expect(transposeKey('?',1)).toBe('?')});
+});
+describe('chord lines with bars, repeats and other marks',()=>{
+ it.each([['| G | D | Em | C |','| A | E | F#m | D |'],['|G |D |Em |C |','|A |E |F#m |D |'],['|: G D :| x2','|: A E :| x2'],['G D Em C x2','A E F#m D x2'],['G - D - Em','A - E - F#m'],['N.C. G D (x4)','N.C. A E (x4)'],['G6/9 D7alt','A6/9 E7alt'],['Bm7 / G2 / D','C#m7 / A2 / E'],['| A |','| B |']])('%s',(line,want)=>{expect(parsePaste(line).lines[0]).toEqual({kind:'chords',text:line});expect(renderTransposed(line,2)).toBe(want);expect(renderTransposed(line,0)).toBe(line);const saved=serializeParsed(parsePaste(line).lines);expect(parsePaste(saved).lines[0]).toEqual({kind:'chords',text:line})});
+ it('still keeps words as lyrics',()=>{for(const x of ['Amen','Go to G','A x2','A - men','x2','N.C.','| hello |','- -','Verse: G D'])expect(parsePaste(x).lines[0],x).toEqual({kind:'lyrics',text:x})});
+ it('accepts marks in an explicit chord line',()=>expect(parsePaste('{chord:| G | D |}').lines[0]).toEqual({kind:'chords',text:'| G | D |'}));
+ it('warns only when a longer chord runs into the next one',()=>{expect(hasTranspositionCollision('|G |D |',2)).toBe(false);expect(hasTranspositionCollision('|G|D|',1,true)).toBe(true);expect(renderTransposed('|G|D|',1,true)).toBe('|Ab|Eb|')});
 });
 
 describe('ambiguous single-token regression',()=>{
