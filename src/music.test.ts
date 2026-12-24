@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parsePaste,transposeChord,transposeKey,usesFlats,renderTransposed,semitones,hasTranspositionCollision,serializeParsed} from './music';
+import {parsePaste,transposeChord,transposeKey,usesFlats,chordParts,renderTransposed,semitones,hasTranspositionCollision,serializeParsed} from './music';
 
 describe('transpose',()=>{
  it.each([['G',2,'A'],['Em',2,'F#m'],['C',2,'D'],['G/B',2,'A/C#'],['Cmaj7',2,'Dmaj7'],['Dsus4',-2,'Csus4'],['Fdim',2,'Gdim'],['Bb',2,'C'],['F#m7',1,'Gm7'],['C/E',-1,'B/D#']])('%s by %i → %s',(c,n,want)=>expect(transposeChord(c,n)).toBe(want));
@@ -24,6 +24,7 @@ describe('correct key and chord names',()=>{
 });
 describe('chord lines with bars, repeats and other marks',()=>{
  it.each([['| G | D | Em | C |','| A | E | F#m | D |'],['|G |D |Em |C |','|A |E |F#m |D |'],['|: G D :| x2','|: A E :| x2'],['G D Em C x2','A E F#m D x2'],['G - D - Em','A - E - F#m'],['N.C. G D (x4)','N.C. A E (x4)'],['G6/9 D7alt','A6/9 E7alt'],['Bm7 / G2 / D','C#m7 / A2 / E'],['| A |','| B |']])('%s',(line,want)=>{expect(parsePaste(line).lines[0]).toEqual({kind:'chords',text:line});expect(renderTransposed(line,2)).toBe(want);expect(renderTransposed(line,0)).toBe(line);const saved=serializeParsed(parsePaste(line).lines);expect(parsePaste(saved).lines[0]).toEqual({kind:'chords',text:line})});
+ it('cuts a line into chords without changing its spacing',()=>{for(const line of ['  G    D/F#  Em','|G |D | x2','N.C. G - D  ','G'])expect(chordParts(line).map(p=>p.text).join('')).toBe(line);expect(chordParts('|: G  D/F# :| x2').filter(p=>p.chord).map(p=>p.text)).toEqual(['G','D/F#'])});
  it('still keeps words as lyrics',()=>{for(const x of ['Amen','Go to G','A x2','A - men','x2','N.C.','| hello |','- -','Verse: G D'])expect(parsePaste(x).lines[0],x).toEqual({kind:'lyrics',text:x})});
  it('accepts marks in an explicit chord line',()=>expect(parsePaste('{chord:| G | D |}').lines[0]).toEqual({kind:'chords',text:'| G | D |'}));
  it('warns only when a longer chord runs into the next one',()=>{expect(hasTranspositionCollision('|G |D |',2)).toBe(false);expect(hasTranspositionCollision('|G|D|',1,true)).toBe(true);expect(renderTransposed('|G|D|',1,true)).toBe('|Ab|Eb|')});

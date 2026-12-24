@@ -39,6 +39,9 @@ export function parsePaste(raw:string):{lines:Line[],warnings:string[],title:str
 }
 export function renderTransposed(line:string,steps:number,preferFlat=false){let result='',before=0; for(const m of splitChords(line)){const pos=m.index,gap=Number(Boolean(result)&&pos>before); result=result.padEnd(Math.max(pos,result.length+gap),' ')+transposeChord(m[0],steps,preferFlat); before=pos+m[0].length;} return result;}
 
+/** A chord line cut into chords and everything between them. Joined together, the parts are the same line again. */
+export function chordParts(line:string):{text:string;chord:boolean}[]{const parts:{text:string;chord:boolean}[]=[];let end=0;for(const m of splitChords(line)){if(!CHORD.test(m[0]))continue;if(m.index>end)parts.push({text:line.slice(end,m.index),chord:false});parts.push({text:m[0],chord:true});end=m.index+m[0].length}if(end<line.length)parts.push({text:line.slice(end),chord:false});return parts}
+
 export function hasTranspositionCollision(line:string,steps:number,preferFlat=false){let end=0,before=0;for(const m of splitChords(line)){const pos=m.index,gap=Number(before>0&&pos>before);if(pos<end+gap)return true;end=pos+transposeChord(m[0],steps,preferFlat).length;before=pos+m[0].length}return false}
 
 /** Preserve explicit single-chord intent through the plain-text editor and later parsing. */
