@@ -1,4 +1,4 @@
-import {hasTranspositionCollision, parsePaste, renderTransposed, semitones, transposeKey} from '../music';
+import {hasTranspositionCollision, parsePaste, renderTransposed, semitones, transposeKey, usesFlats} from '../music';
 import type {Band} from '../useBand';
 
 export function Reader({band}: {band: Band}) {
@@ -10,7 +10,7 @@ export function Reader({band}: {band: Band}) {
     else document.documentElement.requestFullscreen?.().catch(() => setError('Full screen is unavailable on this device.'));
   };
   const steps = version ? semitones(version.key, readKey) : 0;
-  const preferFlat = readKey.includes('b');
+  const preferFlat = usesFlats(readKey);
   const lines = version ? parsePaste(version.content).lines : [];
   return <div className="reader">
     <header>

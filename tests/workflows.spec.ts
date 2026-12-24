@@ -40,4 +40,32 @@ test('authenticated screens fit a small phone (mock)',async({page})=>{await page
 
 test('foreground refresh obtains a newer snapshot (mock)',async({page})=>{const {store,calls}=await mockBackend(page);await login(page);await addSong(page,'Before background','Em\nWords');store.songs[0].title='After background';const count=calls.filter(x=>x.name==='get_band_snapshot').length;await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'))});await expect(page.getByText('After background')).toBeVisible();expect(calls.filter(x=>x.name==='get_band_snapshot').length).toBeGreaterThan(count)});
 
-test('ambiguous lyric stays unchanged when transposing; explicit ChordPro chord transposes (mock)',async({page})=>{await mockBackend(page);await login(page);await addSong(page,'Ambiguous test','[G]Grace\nA\nഎന്റെ ഗാനം');await page.getByRole('button',{name:/Original · C/}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('G');await page.locator('.transpose').getByRole('button',{name:'+',exact:true}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('G#');await expect(page.locator('.line.lyrics').filter({hasText:'എന്റെ ഗാനം'})).toBeVisible()});
+test('ambiguous lyric stays unchanged when transposing; explicit ChordPro chord transposes (mock)',async({page})=>{await mockBackend(page);await login(page);await addSong(page,'Ambiguous test','[G]Grace\nA\nഎന്റെ ഗാനം');await page.getByRole('button',{name:/Original · C/}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('G');await page.locator('.transpose').getByRole('button',{name:'+',exact:true}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('Ab');await expect(page.locator('.line.lyrics').filter({hasText:'എന്റെ ഗാനം'})).toBeVisible()});
+
+for (const width of [360, 390, 1280]) test('Reader uses flats in F at ' + width, async ({page}) => {
+  await page.setViewportSize({width, height: 850});
+  const {store} = await mockBackend(page);
+  await login(page);
+  await page.locator('nav').getByRole('button', {name: /Songs/}).click();
+  await page.getByRole('button', {name: 'Add song'}).click();
+  await page.getByLabel('Song title').fill('Flat keys');
+  await page.getByLabel('Original key').selectOption('G');
+  await page.getByLabel('Version key').selectOption('G');
+  const original = '| G | C | D | Em |';
+  await page.getByLabel('Paste lyrics & chords').fill(original);
+  await page.getByRole('button', {name: /Format paste/}).click();
+  await page.getByRole('button', {name: 'Save song'}).click();
+  await page.getByRole('button', {name: /Original.*G/}).click();
+  const saved = structuredClone(store.song_versions);
+  const controls = page.locator('.transpose');
+  const down = controls.getByRole('button', {name: '\u2212'});
+  await down.click();
+  await down.click();
+  await expect(controls.locator('strong')).toHaveText('F');
+  await expect(page.locator('.line.chords')).toHaveText('| F | Bb | C | Dm |');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await controls.getByText('Reset').click();
+  await expect(page.locator('.line.chords')).toHaveText(original);
+  expect(store.song_versions).toEqual(saved);
+  expect(store.songs[0].original_key).toBe('G');
+});
