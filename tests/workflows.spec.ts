@@ -10,7 +10,7 @@ async function mockBackend(page:Page, opts:{authorized?:boolean;loginError?:bool
   if(path.endsWith('/logout'))return json({});
   if(path.endsWith('/user'))return json({id:'test-user',aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}});
   if(path.includes('/rpc/')){const name=path.split('/').pop()!,p=req.postDataJSON();calls.push({name,p});if(name==='is_band_member')return json(opts.authorized!==false);if(name==='get_band_snapshot'){if(opts.failLoad)return json({message:'Database unavailable'},400);return json(store)}
-   if(name==='save_song'){let s=store.songs.find(x=>x.id===p.p_id);if(s&&s.revision!==p.p_revision)return json({message:'CONFLICT: song changed'},409);if(!s){s={id:'s'+next++,revision:0};store.songs.push(s)} Object.assign(s,{title:p.p_title,artist:p.p_artist,original_key:p.p_original_key,tempo:p.p_tempo,revision:s.revision+1});let v=store.song_versions.find(x=>x.id===p.p_version_id);if(!v){v={id:'v'+next++,song_id:s.id,revision:0};store.song_versions.push(v)}Object.assign(v,{name:p.p_version_name,key:p.p_version_key,content:p.p_content,raw_import:p.p_raw_import,revision:v.revision+1});return json(s.id)}
+   if(name==='save_song'){let s=store.songs.find(x=>x.id===p.p_id);if(s&&s.revision!==p.p_revision)return json({message:'CONFLICT: song changed'},409);if(!s){s={id:'s'+next++,revision:0};store.songs.push(s)} Object.assign(s,{title:p.p_title,artist:p.p_artist,original_key:p.p_original_key,tempo:p.p_tempo,links:p.p_links ?? s.links ?? [],revision:s.revision+1});let v=store.song_versions.find(x=>x.id===p.p_version_id);if(!v){v={id:'v'+next++,song_id:s.id,revision:0};store.song_versions.push(v)}Object.assign(v,{name:p.p_version_name,key:p.p_version_key,content:p.p_content,raw_import:p.p_raw_import,revision:v.revision+1});return json(s.id)}
    if(name==='save_program'){let x=store.programs.find(y=>y.id===p.p_id);if(x&&x.revision!==p.p_revision)return json({message:'CONFLICT: program changed'},409);if(!x){x={id:'p'+next++,revision:0};store.programs.push(x)}Object.assign(x,{title:p.p_title,starts_at:p.p_starts_at,location:p.p_location,notes:p.p_notes,revision:x.revision+1});store.program_songs=store.program_songs.filter(y=>y.program_id!==x!.id);p.p_songs.forEach((y:Row,i:number)=>store.program_songs.push({...y,id:'i'+next++,program_id:x!.id,position:i}));return json(x.id)}
    if(name==='delete_band_item'){const a=store[p.p_table],idx=a.findIndex(x=>x.id===p.p_id&&x.revision===p.p_revision);if(idx<0)return json(false);a.splice(idx,1);if(p.p_table==='songs')store.song_versions=store.song_versions.filter(x=>x.song_id!==p.p_id);if(p.p_table==='programs')store.program_songs=store.program_songs.filter(x=>x.program_id!==p.p_id);return json(true)}
    return json({message:'unknown rpc'},400);
@@ -41,3 +41,51 @@ test('authenticated screens fit a small phone (mock)',async({page})=>{await page
 test('foreground refresh obtains a newer snapshot (mock)',async({page})=>{const {store,calls}=await mockBackend(page);await login(page);await addSong(page,'Before background','Em\nWords');store.songs[0].title='After background';const count=calls.filter(x=>x.name==='get_band_snapshot').length;await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'))});await expect(page.getByText('After background')).toBeVisible();expect(calls.filter(x=>x.name==='get_band_snapshot').length).toBeGreaterThan(count)});
 
 test('ambiguous lyric stays unchanged when transposing; explicit ChordPro chord transposes (mock)',async({page})=>{await mockBackend(page);await login(page);await addSong(page,'Ambiguous test','[G]Grace\nA\nഎന്റെ ഗാനം');await page.getByRole('button',{name:/Original · C/}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('G');await page.locator('.transpose').getByRole('button',{name:'+',exact:true}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('G#');await expect(page.locator('.line.lyrics').filter({hasText:'എന്റെ ഗാനം'})).toBeVisible()});
+
+for (const width of [360, 390, 1280]) test('reference links at ' + width, async ({page}, info) => {
+  await page.setViewportSize({width, height: 900});
+  const {store} = await mockBackend(page);
+  await login(page);
+  await addSong(page, 'Morning Light', 'Words');
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  const box = page.getByLabel('Reference links');
+  const alert = page.getByRole('alert');
+  async function check(screen: string) {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({path: info.outputPath(screen + '-' + width + '.png'), fullPage: true});
+  }
+  await button('Edit Morning Light').click();
+  await box.fill('bad address');
+  await box.press('Enter');
+  await expect(alert).toContainText('web address');
+  await box.fill('youtu.be/one');
+  await button('Save song').click();
+  await expect(alert).toContainText('before saving');
+  await box.press('Enter');
+  await box.fill('youtube.com/watch?v=two');
+  await button('Add link').click();
+  await check('editor');
+  for (let i = 0; i < 8; i++) {
+    await box.fill('example.com/' + i);
+    await box.press('Enter');
+  }
+  await box.fill('example.com/extra');
+  await button('Add link').click();
+  await expect(alert).toContainText('10 links');
+  await box.clear();
+  for (let i = 0; i < 8; i++) await button('Remove').last().click();
+  await button('Save song').click();
+  await button('Edit Morning Light').click();
+  await page.getByLabel('Artist').fill('J Band');
+  await button('Save song').click();
+  await expect(page.getByText(/J Band.*C/).first()).toBeVisible();
+  expect(store.songs[0].links).toEqual(['https://youtu.be/one','https://youtube.com/watch?v=two']);
+  const links = page.locator('.references a');
+  await expect(links).toHaveText(['YouTube','YouTube 2']);
+  await expect(links.first()).toHaveAttribute('target','_blank');
+  await expect(links.first()).toHaveAttribute('rel','noopener noreferrer');
+  await check('library');
+  await page.getByRole('button',{name:/Original/}).click();
+  await expect(page.locator('.line.lyrics').first()).toBeVisible();
+  await expect(links).toHaveCount(0);
+});

@@ -1,3 +1,4 @@
+import {linkName} from '../links';
 import type {Band} from '../useBand';
 
 export function Songs({band}: {band: Band}) {
@@ -15,6 +16,13 @@ export function Songs({band}: {band: Band}) {
         <div className="grow"><h3>{s.title}</h3><p>{s.artist || 'Unknown artist'} · {s.original_key}{s.tempo ? ' · ' + s.tempo + ' BPM' : ''}</p></div>
         <button onClick={() => editSong(s, versions.find(v => v.song_id === s.id))} aria-label={'Edit ' + s.title}>✎</button>
       </div>
+      {s.links.length > 0 && <div className="references">
+        {s.links.map((url, i) => {
+          const name = linkName(url);
+          const count = s.links.slice(0, i).filter(other => linkName(other) === name).length + 1;
+          return <a key={i} href={url} target="_blank" rel="noopener noreferrer">{name}{count > 1 && ' ' + count}</a>;
+        })}
+      </div>}
       <div className="versionlist">
         {versions.filter(v => v.song_id === s.id).map(v => <div className="version" key={v.id}>
           <button className="link" onClick={() => { setSelected(''); startRead([{version: v.id, key: v.key}]); }}>▶ &nbsp;{v.name} · {v.key}</button>
