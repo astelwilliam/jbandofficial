@@ -37,6 +37,7 @@ Development test reports (Codex-reported, not independent proof): 42 unit tests 
 
 - Add, edit, and delete songs; search by title or artist
 - Song metadata, original key, and tempo (BPM)
+- Up to 10 reference links (YouTube and similar) saved with each song
 - Multiple versions of a song, with lyrics and chords
 - Paste lyrics and chords into the editor, with a formatted preview
 - Open song versions in a performance-friendly reader
@@ -74,6 +75,7 @@ Environments must stay separate. Never copy test data into production without ap
 
 - **Test:** Supabase project `jband-test`, test site `https://jband-app.pages.dev`
 - **Production:** Supabase project `jband-prod`, Mumbai region. Production migration `jband_initial` (version `20261107131239`) was applied successfully, without copying testing data.
+- **Song links:** `supabase/migrations/202612250001_song_links.sql` must be applied to a project before the app version that uses reference links is deployed there. Without it, saving any song fails. The older app version keeps working after it is applied.
 
 ## Project structure
 
@@ -85,6 +87,7 @@ src/useBand.ts       shared state, data loading, saving, login and live updates
 src/supabase.ts      Supabase client
 src/format.ts        India-time dates, key list and empty drafts
 src/types.ts         shared types
+src/links.ts         reference link checks and names
 src/music.ts         deterministic paste parser and transposition
 src/realtime.ts      private broadcast invalidation registration
 src/music.test.ts    parser and transpose unit tests

@@ -20,7 +20,7 @@ export const inputDate = (s: string) =>
 
 export const emptySong = () => ({
   id: '', revision: 0, title: '', artist: '', original_key: 'C', tempo: '',
-  versionId: '', versionRevision: 0, versionName: 'Original', versionKey: 'C', content: '', raw_import: '',
+  versionId: '', versionRevision: 0, versionName: 'Original', versionKey: 'C', content: '', raw_import: '', links: [] as string[],
 });
 
 export const emptyProgram = () => ({

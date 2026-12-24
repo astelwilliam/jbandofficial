@@ -6,8 +6,9 @@ do $$ declare t text; begin
   if not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname=t and c.relrowsecurity) then raise exception 'RLS missing on %', t; end if;
  end loop;
  if exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename in ('songs','song_versions','programs','program_songs')) then raise exception 'private tables exposed to Postgres Changes'; end if;
- if has_function_privilege('anon','public.get_band_snapshot()','execute') or has_function_privilege('authenticated','public.notify_band_change()','execute') or has_function_privilege('anon','public.save_program(uuid,integer,text,timestamptz,text,text,jsonb)','execute') or has_function_privilege('anon','public.is_band_member()','execute') or has_function_privilege('authenticated','public.bump_revision()','execute') then raise exception 'function execution privilege leaked'; end if;
+ if has_function_privilege('anon','public.get_band_snapshot()','execute') or has_function_privilege('authenticated','public.notify_band_change()','execute') or has_function_privilege('anon','public.save_program(uuid,integer,text,timestamptz,text,text,jsonb)','execute') or has_function_privilege('anon','public.save_song(uuid,integer,text,text,text,integer,uuid,integer,text,text,text,text,text[])','execute') or has_function_privilege('anon','public.is_band_member()','execute') or has_function_privilege('authenticated','public.bump_revision()','execute') then raise exception 'function execution privilege leaked'; end if;
  if has_table_privilege('authenticated','public.band_authorized_accounts','select') or has_table_privilege('authenticated','public.songs','update') or has_table_privilege('authenticated','public.program_songs','insert') then raise exception 'direct table privilege leaked'; end if;
+ if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='save_song')<>1 then raise exception 'more than one save_song: existing calls would be ambiguous'; end if;
  if not has_table_privilege('authenticated','public.songs','select') then raise exception 'authorized role cannot select songs'; end if;
 end $$;
 -- Capability check on disposable local PostgreSQL only; never publish private tables in Supabase.
@@ -21,7 +22,7 @@ select set_config('realtime.test.topic','jband-changes',true);
 grant select on public.songs,public.song_versions,public.programs,public.program_songs to anon;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111',true);
-do $$ declare sid uuid; vid uuid; pid uuid; saved uuid; n integer; begin
+do $$ declare sid uuid; vid uuid; pid uuid; saved uuid; n integer; bad text; begin
  if not public.is_band_member() then raise exception 'authorized user rejected'; end if;
  if jsonb_array_length(public.get_band_snapshot()->'songs')<>0 then raise exception 'snapshot should start empty';end if;
  sid:=public.save_song(null,0,'Grace','Artist','G',120,null,0,'Original','G','G   Em\nMy song','raw');
@@ -49,6 +50,24 @@ do $$ declare sid uuid; vid uuid; pid uuid; saved uuid; n integer; begin
  if not public.delete_band_item('songs',sid,2) then raise exception 'song delete failed';end if;
  if exists(select 1 from public.song_versions where song_id=sid) then raise exception 'version not cascaded'; end if;
  if not exists(select 1 from realtime.messages where event='changed' and private and payload='{}'::jsonb) then raise exception 'private invalidation missing'; end if;
+ -- Reference links. The calls above send no links, like the first released app version.
+ sid:=public.save_song(null,0,'Links','','C',null,null,0,'Original','C','C','C');
+ select id into vid from public.song_versions where song_id=sid;
+ if (select links from public.songs where id=sid)<>'{}' then raise exception 'links should start empty'; end if;
+ perform public.save_song(sid,1,'Links','','C',null,vid,1,'Original','C','C','C',array['https://youtu.be/a','http://example.com/b?x=1&y=2']);
+ if public.get_band_snapshot()->'songs'->0->'links'<>'["https://youtu.be/a","http://example.com/b?x=1&y=2"]'::jsonb then raise exception 'links not saved in order or missing from snapshot'; end if;
+ perform public.save_song(p_id=>sid,p_revision=>2,p_title=>'Old app edit',p_artist=>'',p_original_key=>'C',p_tempo=>null,p_version_id=>vid,p_version_revision=>2,p_version_name=>'Original',p_version_key=>'C',p_content=>'C',p_raw_import=>'C');
+ if (select cardinality(links) from public.songs where id=sid and title='Old app edit')<>2 then raise exception 'old app version erased links'; end if;
+ foreach bad in array array['javascript:alert(1)','data:text/html,x','youtu.be/a','https://a b','','https://'||repeat('a',1000),E'https://a.com\njavascript:x'] loop
+  begin perform public.save_song(sid,3,'BAD','','C',null,vid,3,'Original','C','C','C',array['https://ok.example',bad]);raise exception 'bad link accepted: %',bad; exception when raise_exception then if sqlerrm not like 'Reference links must be%' then raise; end if; end;
+ end loop;
+ begin perform public.save_song(sid,3,'BAD','','C',null,vid,3,'Original','C','C','C',array[null]::text[]);raise exception 'null link accepted'; exception when raise_exception then if sqlerrm not like 'Reference links must be%' then raise; end if; end;
+ begin perform public.save_song(sid,3,'BAD','','C',null,vid,3,'Original','C','C','C',array_fill('https://a.example'::text,array[11]));raise exception '11 links accepted'; exception when raise_exception then if sqlerrm not like 'A song can have up to 10%' then raise; end if; end;
+ begin perform public.save_song(sid,2,'LOST','','C',null,vid,3,'Original','C','C','C','{}');raise exception 'stale link write allowed'; exception when raise_exception then if sqlerrm not like 'CONFLICT:%' then raise; end if; end;
+ if (select title||cardinality(links) from public.songs where id=sid)<>'Old app edit2' then raise exception 'refused save changed the song'; end if;
+ perform public.save_song(sid,3,'Links','','C',null,vid,3,'Original','C','C','C','{}');
+ if (select links from public.songs where id=sid)<>'{}' then raise exception 'links not cleared'; end if;
+ if not public.delete_band_item('songs',sid,4) then raise exception 'song with links not deleted'; end if;
  -- Leave a row to check RLS below.
  sid:=public.save_song(null,0,'Private','', 'C',null,null,0,'Original','C','C','C');
  select id into vid from public.song_versions where song_id=sid;

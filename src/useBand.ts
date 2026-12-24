@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {Session} from '@supabase/supabase-js';
 import {emptyProgram, emptySong, inputDate, localDate} from './format';
+import {MAX_LINKS, cleanLink} from './links';
 import {createRefreshCoordinator, startBandRealtime} from './realtime';
 import {db} from './supabase';
 import type {Item, Program, ReadEntry, Screen, Song, Version} from './types';
@@ -53,7 +54,8 @@ export function useBand() {
         return data;
       },
       data => {
-        setSongs(data.songs as Song[]);
+        // A database without the song-links migration sends no links.
+        setSongs((data.songs as Song[]).map(s => ({...s, links: s.links ?? []})));
         setVersions(data.song_versions as Version[]);
         setPrograms(data.programs as Program[]);
         setItems(data.program_songs as Item[]);
@@ -220,6 +222,7 @@ export function useBand() {
       versionKey: version?.key || song.original_key,
       content: version?.content || '',
       raw_import: version?.raw_import || '',
+      links: song.links,
     } : emptySong());
     setDirty(false);
     setScreen('songEdit');
@@ -231,6 +234,9 @@ export function useBand() {
   const saveSong = () => action(async () => {
     if (!db) return;
     if (!edit.title.trim() || !edit.versionName.trim() || !edit.content.trim()) throw Error('Title, version name and song content are required.');
+    const links = [...new Set(edit.links.map(cleanLink))];
+    if (links.includes(null)) throw Error('One of the reference links is not a web address.');
+    if (links.length > MAX_LINKS) throw Error(`A song can have up to ${MAX_LINKS} reference links.`);
     const {data, error} = await db.rpc('save_song', {
       p_id: edit.id || null,
       p_revision: edit.revision,
@@ -244,6 +250,7 @@ export function useBand() {
       p_version_key: edit.versionKey,
       p_content: edit.content,
       p_raw_import: edit.raw_import,
+      p_links: links,
     });
     check(error);
     if (!data) throw Error('Save failed');
