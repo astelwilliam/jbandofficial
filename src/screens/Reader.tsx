@@ -1,0 +1,44 @@
+import {hasTranspositionCollision, parsePaste, renderTransposed, semitones, transposeKey} from '../music';
+import type {Band} from '../useBand';
+
+export function Reader({band}: {band: Band}) {
+  const {songs, versions, readIds, readIndex, readKey, setReadKey, moveRead, font, smallerText, largerText, selected, go, error, setError} = band;
+  const version = versions.find(v => v.id === readIds[readIndex]?.version);
+  const song = songs.find(s => s.id === version?.song_id);
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.().catch(() => setError('Full screen is unavailable on this device.'));
+  };
+  const steps = version ? semitones(version.key, readKey) : 0;
+  const preferFlat = readKey.includes('b');
+  const lines = version ? parsePaste(version.content).lines : [];
+  return <div className="reader">
+    <header>
+      <button onClick={() => go(selected ? 'detail' : 'songs')} aria-label="Back">←</button>
+      <span>PERFORMANCE MODE</span>
+      <button onClick={toggleFullscreen}>⛶</button>
+    </header>
+    {version && song ? <>
+      <div className="reader-title">
+        <div><h1>{song.title}</h1><p>{version.name} · Original {version.key}</p></div>
+        <div className="text-controls"><button onClick={smallerText}>A−</button><button onClick={largerText}>A+</button></div>
+      </div>
+      <div className="transpose">
+        <button onClick={() => setReadKey(transposeKey(readKey, -1))}>−</button>
+        <div><small>DISPLAY KEY</small><strong>{readKey}</strong></div>
+        <button onClick={() => setReadKey(transposeKey(readKey, 1))}>+</button>
+        <button onClick={() => setReadKey(version.key)}>Reset</button>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {lines.some(l => l.kind === 'chords' && hasTranspositionCollision(l.text, steps, preferFlat)) && <p className="warning">Some transposed chords need extra spacing and may not align with lyrics. Review before performing.</p>}
+      <div className="sheet" style={{fontSize: font}}>
+        {lines.map((l, i) => <div key={i} className={'line ' + l.kind}>{l.kind === 'chords' ? renderTransposed(l.text, steps, preferFlat) : l.text || '\u00a0'}</div>)}
+      </div>
+      <div className="reader-nav">
+        <button disabled={readIndex === 0} onClick={() => moveRead(-1)}>← Previous</button>
+        <span>{readIndex + 1} / {readIds.length}</span>
+        <button disabled={readIndex === readIds.length - 1} onClick={() => moveRead(1)}>Next →</button>
+      </div>
+    </> : <p>Song no longer available.</p>}
+  </div>;
+}

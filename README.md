@@ -78,7 +78,13 @@ Environments must stay separate. Never copy test data into production without ap
 ## Project structure
 
 ```
-src/main.tsx         screens, Supabase client, data operations and Realtime
+src/main.tsx         starts the app and registers the service worker
+src/App.tsx          login and access checks, header, navigation and current screen
+src/screens/         one file per screen
+src/useBand.ts       shared state, data loading, saving, login and live updates
+src/supabase.ts      Supabase client
+src/format.ts        India-time dates, key list and empty drafts
+src/types.ts         shared types
 src/music.ts         deterministic paste parser and transposition
 src/realtime.ts      private broadcast invalidation registration
 src/music.test.ts    parser and transpose unit tests
