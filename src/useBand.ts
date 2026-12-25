@@ -1,9 +1,11 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {Session} from '@supabase/supabase-js';
 import {emptyProgram, emptySong, inputDate, localDate} from './format';
+import {MAX_LINKS, cleanLink} from './links';
+import {readProfile, type Profile} from './profile';
 import {createRefreshCoordinator, startBandRealtime} from './realtime';
 import {db} from './supabase';
-import type {Item, Program, ReadEntry, Screen, Song, Version} from './types';
+import type {Item, Program, ReadEntry, Screen, Song, SongNotes, Version} from './types';
 
 /** Everything the screens share: login, band data, live updates, drafts, saving and the reader. */
 export function useBand() {
@@ -16,6 +18,7 @@ export function useBand() {
   const [screen, setScreen] = useState<Screen>('home');
   const [songs, setSongs] = useState<Song[]>([]);
   const [versions, setVersions] = useState<Version[]>([]);
+  const [songNotes, setSongNotes] = useState<SongNotes[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [items, setItems] = useState<Item[]>([]);
 
@@ -39,6 +42,10 @@ export function useBand() {
   const [readKey, setReadKey] = useState('C');
   const [font, setFont] = useState(() => Number(localStorage.getItem('jband-font') || 18));
 
+  // The instrument chosen on this phone, and the notes being edited for it
+  const [profile, setProfile] = useState(() => readProfile(localStorage.getItem('jband-profile')));
+  const [noteEdit, setNoteEdit] = useState<SongNotes | null>(null);
+
   // Loading band data
   const coordinator = useRef<ReturnType<typeof createRefreshCoordinator<any>> | null>(null);
   if (!coordinator.current) {
@@ -53,8 +60,11 @@ export function useBand() {
         return data;
       },
       data => {
-        setSongs(data.songs as Song[]);
+        // A database without the song-links migration sends no links.
+        setSongs((data.songs as Song[]).map(s => ({...s, links: s.links ?? []})));
         setVersions(data.song_versions as Version[]);
+        // A database without the song-notes migration sends no notes.
+        setSongNotes((data.song_notes ?? []) as SongNotes[]);
         setPrograms(data.programs as Program[]);
         setItems(data.program_songs as Item[]);
       },
@@ -87,6 +97,8 @@ export function useBand() {
       setAuthorized(null);
       setSongs([]);
       setVersions([]);
+      setSongNotes([]);
+      setNoteEdit(null);
       setPrograms([]);
       setItems([]);
       return;
@@ -171,6 +183,7 @@ export function useBand() {
   const go = (s: Screen) => {
     if (keepDraft()) return;
     setDirty(false);
+    setNoteEdit(null);
     setError('');
     setScreen(s);
   };
@@ -220,6 +233,7 @@ export function useBand() {
       versionKey: version?.key || song.original_key,
       content: version?.content || '',
       raw_import: version?.raw_import || '',
+      links: song.links,
     } : emptySong());
     setDirty(false);
     setScreen('songEdit');
@@ -231,6 +245,9 @@ export function useBand() {
   const saveSong = () => action(async () => {
     if (!db) return;
     if (!edit.title.trim() || !edit.versionName.trim() || !edit.content.trim()) throw Error('Title, version name and song content are required.');
+    const links = [...new Set(edit.links.map(cleanLink))];
+    if (links.includes(null)) throw Error('One of the reference links is not a web address.');
+    if (links.length > MAX_LINKS) throw Error(`A song can have up to ${MAX_LINKS} reference links.`);
     const {data, error} = await db.rpc('save_song', {
       p_id: edit.id || null,
       p_revision: edit.revision,
@@ -244,11 +261,51 @@ export function useBand() {
       p_version_key: edit.versionKey,
       p_content: edit.content,
       p_raw_import: edit.raw_import,
+      p_links: links,
     });
     check(error);
     if (!data) throw Error('Save failed');
     saved();
     setScreen('songs');
+  });
+
+  // Instrument profile and notes
+  const notesFor = (songId: string) => songNotes.find(n => n.song_id === songId && n.instrument === profile);
+  /** Closes the notes being edited. Returns false if the player wants to keep typing. */
+  const closeNotes = () => {
+    if (!noteEdit) return true;
+    if (keepDraft()) return false;
+    setDirty(false);
+    setNoteEdit(null);
+    return true;
+  };
+  const chooseProfile = (p: Profile | null) => {
+    if (!closeNotes()) return;
+    if (p) localStorage.setItem('jband-profile', p);
+    else localStorage.removeItem('jband-profile');
+    setProfile(p);
+  };
+  const editNotes = (songId: string) => {
+    if (!profile || !closeNotes()) return;
+    setNoteEdit(notesFor(songId) ?? {song_id: songId, instrument: profile, notes: '', revision: 0});
+  };
+  const changeNotes = (notes: string) => {
+    if (!noteEdit) return;
+    setNoteEdit({...noteEdit, notes});
+    setDirty(true);
+  };
+  const saveNotes = () => action(async () => {
+    if (!db || !noteEdit) return;
+    if (noteEdit.notes.length > 5000) throw Error('Notes can be up to 5000 characters.');
+    const {error} = await db.rpc('save_song_notes', {
+      p_song_id: noteEdit.song_id,
+      p_instrument: noteEdit.instrument,
+      p_notes: noteEdit.notes.trim(),
+      p_revision: noteEdit.revision,
+    });
+    check(error);
+    saved();
+    setNoteEdit(null);
   });
 
   // Programs
@@ -314,7 +371,7 @@ export function useBand() {
   };
   const moveRead = (n: number) => {
     const i = readIndex + n;
-    if (i >= 0 && i < readIds.length) {
+    if (i >= 0 && i < readIds.length && closeNotes()) {
       setReadIndex(i);
       setReadKey(readIds[i].key);
       window.scrollTo(0, 0);
@@ -331,6 +388,7 @@ export function useBand() {
     edit, editSong, changeEdit, saveSong,
     prog, editProgram, changeProg, saveProgram, setlist, selected, setSelected, openProgram, month, setMonth,
     del,
+    profile, chooseProfile, notesFor, noteEdit, editNotes, changeNotes, closeNotes, saveNotes,
     readIds, readIndex, readKey, setReadKey, startRead, moveRead, font, smallerText, largerText,
   };
 }

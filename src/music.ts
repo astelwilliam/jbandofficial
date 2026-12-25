@@ -14,6 +14,10 @@ const splitChords=(line:string)=>[...line.matchAll(/[^\s|:]+|[|:]+/g)];
 const MARK=/^(?:[|:]+|[-–—/%]|\(?(?:[x×]\d+|\d+[x×])\)?|N\.?C\.?)$/i;
 /** The chords in a line that holds only chords and marks, or none if it holds anything else. */
 function chordsOnly(line:string):string[]{const found=splitChords(line).map(m=>m[0]).filter(x=>!MARK.test(x));return found.every(x=>CHORD.test(x))?found:[]}
+const NAME='(?:verse|pre[- ]?chorus|chorus|bridge|intro|outro|interlude|instrumental|tag|refrain|solo|turnaround|ending|coda)';
+const LABEL=new RegExp(`^\\s*(?:(\\[${NAME}[^\\]]*\\])\\s*[:–—-]?|(${NAME}(?:\\s*\\d+)?)\\s*[:–—-])`,'i');
+/** The section name that starts a chord line, such as Intro in "Intro: G C D", or an empty string. */
+export function chordLabel(line:string):string{const m=line.match(LABEL);return m&&chordsOnly(line.slice(m[0].length)).length?m[1]??m[2]:''}
 const ambiguousSingle=(s:string)=>/^(?:[A-G]|Am)$/.test(s);
 export type Line={kind:'section'|'chords'|'lyrics'|'blank';text:string};
 export function parsePaste(raw:string):{lines:Line[],warnings:string[],title:string} {
@@ -25,6 +29,7 @@ export function parsePaste(raw:string):{lines:Line[],warnings:string[],title:str
   const section=t.match(/^\{(?:start_of_)?(verse|chorus|bridge)(?:\s*:\s*(.*?))?\}$/i);if(section){lines.push({kind:'section',text:`[${section[1]}${section[2]?' '+section[2]:''}]`});continue}
   if(/^\{end_of_(verse|chorus|bridge)\}$/i.test(t))continue;
   if(/^\[(?:verse|chorus|bridge|intro|outro|interlude|pre-chorus|tag|refrain)[^\]]*\]$/i.test(t)){lines.push({kind:'section',text:t});continue}
+  if(chordLabel(line)){lines.push({kind:'chords',text:line});continue}
   if(/\[[A-G][^\]]*\]/.test(line)){
    let lyric='', chordLine=''; let last=0; const re=/\[([^\]]+)\]/g;let m:RegExpExecArray|null;let bad=false,overlap=false;
    while((m=re.exec(line))){lyric+=line.slice(last,m.index); if(CHORD.test(m[1])){const pos=Array.from(lyric).length; if(chordLine && pos<=chordLine.length)overlap=true; chordLine=chordLine.padEnd(Math.max(pos,chordLine.length+Number(Boolean(chordLine))),' ')+m[1]}else{lyric+=m[0];bad=true}last=re.lastIndex}
@@ -38,6 +43,9 @@ export function parsePaste(raw:string):{lines:Line[],warnings:string[],title:str
  return {lines,warnings:[...new Set(warnings)],title};
 }
 export function renderTransposed(line:string,steps:number,preferFlat=false){let result='',before=0; for(const m of splitChords(line)){const pos=m.index,gap=Number(Boolean(result)&&pos>before); result=result.padEnd(Math.max(pos,result.length+gap),' ')+transposeChord(m[0],steps,preferFlat); before=pos+m[0].length;} return result;}
+
+/** A chord line cut into chords and everything between them. Joined together, the parts are the same line again. */
+export function chordParts(line:string):{text:string;chord:boolean}[]{const parts:{text:string;chord:boolean}[]=[];let end=0;for(const m of splitChords(line)){if(!CHORD.test(m[0]))continue;if(m.index>end)parts.push({text:line.slice(end,m.index),chord:false});parts.push({text:m[0],chord:true});end=m.index+m[0].length}if(end<line.length)parts.push({text:line.slice(end),chord:false});return parts}
 
 export function hasTranspositionCollision(line:string,steps:number,preferFlat=false){let end=0,before=0;for(const m of splitChords(line)){const pos=m.index,gap=Number(before>0&&pos>before);if(pos<end+gap)return true;end=pos+transposeChord(m[0],steps,preferFlat).length;before=pos+m[0].length}return false}
 

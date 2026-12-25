@@ -2,7 +2,7 @@ import {test,expect,Page} from '@playwright/test';
 
 type Row = Record<string,any>;
 async function mockBackend(page:Page, opts:{authorized?:boolean;loginError?:boolean;failLoad?:boolean}={}){
- const store:Record<string,Row[]>={songs:[],song_versions:[],programs:[],program_songs:[]}; let next=1; const calls:Row[]=[];
+ const store:Record<string,Row[]>={songs:[],song_versions:[],programs:[],program_songs:[],song_notes:[]}; let next=1; const calls:Row[]=[];
  await page.route('https://example.supabase.co/**',async route=>{
   const req=route.request(),url=new URL(req.url());const path=url.pathname; const json=(data:any,status=200)=>route.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(data)});
   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'}});
@@ -10,7 +10,15 @@ async function mockBackend(page:Page, opts:{authorized?:boolean;loginError?:bool
   if(path.endsWith('/logout'))return json({});
   if(path.endsWith('/user'))return json({id:'test-user',aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}});
   if(path.includes('/rpc/')){const name=path.split('/').pop()!,p=req.postDataJSON();calls.push({name,p});if(name==='is_band_member')return json(opts.authorized!==false);if(name==='get_band_snapshot'){if(opts.failLoad)return json({message:'Database unavailable'},400);return json(store)}
-   if(name==='save_song'){let s=store.songs.find(x=>x.id===p.p_id);if(s&&s.revision!==p.p_revision)return json({message:'CONFLICT: song changed'},409);if(!s){s={id:'s'+next++,revision:0};store.songs.push(s)} Object.assign(s,{title:p.p_title,artist:p.p_artist,original_key:p.p_original_key,tempo:p.p_tempo,revision:s.revision+1});let v=store.song_versions.find(x=>x.id===p.p_version_id);if(!v){v={id:'v'+next++,song_id:s.id,revision:0};store.song_versions.push(v)}Object.assign(v,{name:p.p_version_name,key:p.p_version_key,content:p.p_content,raw_import:p.p_raw_import,revision:v.revision+1});return json(s.id)}
+   if(name==='save_song_notes'){
+     const row = store.song_notes.find(n => n.song_id === p.p_song_id && n.instrument === p.p_instrument);
+     if ((row?.revision ?? 0) !== p.p_revision) return json({message:'CONFLICT: notes changed'},409);
+     const update = {song_id:p.p_song_id, instrument:p.p_instrument, notes:p.p_notes, revision:p.p_revision+1};
+     if (row) Object.assign(row,update);
+     else store.song_notes.push(update);
+     return json(null);
+   }
+   if(name==='save_song'){let s=store.songs.find(x=>x.id===p.p_id);if(s&&s.revision!==p.p_revision)return json({message:'CONFLICT: song changed'},409);if(!s){s={id:'s'+next++,revision:0};store.songs.push(s)} Object.assign(s,{title:p.p_title,artist:p.p_artist,original_key:p.p_original_key,tempo:p.p_tempo,links:p.p_links ?? s.links ?? [],revision:s.revision+1});let v=store.song_versions.find(x=>x.id===p.p_version_id);if(!v){v={id:'v'+next++,song_id:s.id,revision:0};store.song_versions.push(v)}Object.assign(v,{name:p.p_version_name,key:p.p_version_key,content:p.p_content,raw_import:p.p_raw_import,revision:v.revision+1});return json(s.id)}
    if(name==='save_program'){let x=store.programs.find(y=>y.id===p.p_id);if(x&&x.revision!==p.p_revision)return json({message:'CONFLICT: program changed'},409);if(!x){x={id:'p'+next++,revision:0};store.programs.push(x)}Object.assign(x,{title:p.p_title,starts_at:p.p_starts_at,location:p.p_location,notes:p.p_notes,revision:x.revision+1});store.program_songs=store.program_songs.filter(y=>y.program_id!==x!.id);p.p_songs.forEach((y:Row,i:number)=>store.program_songs.push({...y,id:'i'+next++,program_id:x!.id,position:i}));return json(x.id)}
    if(name==='delete_band_item'){const a=store[p.p_table],idx=a.findIndex(x=>x.id===p.p_id&&x.revision===p.p_revision);if(idx<0)return json(false);a.splice(idx,1);if(p.p_table==='songs')store.song_versions=store.song_versions.filter(x=>x.song_id!==p.p_id);if(p.p_table==='programs')store.program_songs=store.program_songs.filter(x=>x.program_id!==p.p_id);return json(true)}
    return json({message:'unknown rpc'},400);
@@ -40,4 +48,343 @@ test('authenticated screens fit a small phone (mock)',async({page})=>{await page
 
 test('foreground refresh obtains a newer snapshot (mock)',async({page})=>{const {store,calls}=await mockBackend(page);await login(page);await addSong(page,'Before background','Em\nWords');store.songs[0].title='After background';const count=calls.filter(x=>x.name==='get_band_snapshot').length;await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'))});await expect(page.getByText('After background')).toBeVisible();expect(calls.filter(x=>x.name==='get_band_snapshot').length).toBeGreaterThan(count)});
 
-test('ambiguous lyric stays unchanged when transposing; explicit ChordPro chord transposes (mock)',async({page})=>{await mockBackend(page);await login(page);await addSong(page,'Ambiguous test','[G]Grace\nA\nഎന്റെ ഗാനം');await page.getByRole('button',{name:/Original · C/}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('G');await page.locator('.transpose').getByRole('button',{name:'+',exact:true}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('G#');await expect(page.locator('.line.lyrics').filter({hasText:'എന്റെ ഗാനം'})).toBeVisible()});
+for (const width of [360, 390, 1280]) test('reference links at ' + width, async ({page}, info) => {
+  await page.setViewportSize({width, height: 900});
+  const {store} = await mockBackend(page);
+  await login(page);
+  await addSong(page, 'Morning Light', 'Words');
+  const button = (name: string) => page.getByRole('button', {name, exact: true});
+  const box = page.getByLabel('Reference links');
+  const alert = page.getByRole('alert');
+  async function check(screen: string) {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({path: info.outputPath(screen + '-' + width + '.png'), fullPage: true});
+  }
+  await button('Edit Morning Light').click();
+  await box.fill('bad address');
+  await box.press('Enter');
+  await expect(alert).toContainText('web address');
+  await box.fill('youtu.be/one');
+  await button('Save song').click();
+  await expect(alert).toContainText('before saving');
+  await box.press('Enter');
+  await box.fill('youtube.com/watch?v=two');
+  await button('Add link').click();
+  await check('editor');
+  for (let i = 0; i < 8; i++) {
+    await box.fill('example.com/' + i);
+    await box.press('Enter');
+  }
+  await box.fill('example.com/extra');
+  await button('Add link').click();
+  await expect(alert).toContainText('10 links');
+  await box.clear();
+  for (let i = 0; i < 8; i++) await page.getByRole('button', {name: /^Remove/}).last().click();
+  await button('Save song').click();
+  await button('Edit Morning Light').click();
+  await page.getByLabel('Artist').fill('J Band');
+  await button('Save song').click();
+  await expect(page.getByText(/J Band.*C/).first()).toBeVisible();
+  expect(store.songs[0].links).toEqual(['https://youtu.be/one','https://youtube.com/watch?v=two']);
+  const links = page.locator('.references a');
+  await expect(links).toHaveText(['YouTube','YouTube 2']);
+  await expect(links.first()).toHaveAttribute('target','_blank');
+  await expect(links.first()).toHaveAttribute('rel','noopener noreferrer');
+  await check('library');
+  await page.getByRole('button',{name:/Original/}).click();
+  await expect(page.locator('.line.lyrics').first()).toBeVisible();
+  await expect(links).toHaveCount(0);
+});
+
+test('ambiguous lyric stays unchanged when transposing; explicit ChordPro chord transposes (mock)',async({page})=>{await mockBackend(page);await login(page);await addSong(page,'Ambiguous test','[G]Grace\nA\nഎന്റെ ഗാനം');await page.getByRole('button',{name:/Original · C/}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('G');await page.locator('.transpose').getByRole('button',{name:'+',exact:true}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('Ab');await expect(page.locator('.line.lyrics').filter({hasText:'എന്റെ ഗാനം'})).toBeVisible()});
+
+for (const width of [360, 390, 1280]) test('Reader uses flats in F at ' + width, async ({page}) => {
+  await page.setViewportSize({width, height: 850});
+  const {store} = await mockBackend(page);
+  await login(page);
+  await page.locator('nav').getByRole('button', {name: /Songs/}).click();
+  await page.getByRole('button', {name: 'Add song'}).click();
+  await page.getByLabel('Song title').fill('Flat keys');
+  await page.getByLabel('Original key').selectOption('G');
+  await page.getByLabel('Version key').selectOption('G');
+  const original = '| G | C | D | Em |';
+  await page.getByLabel('Paste lyrics & chords').fill(original);
+  await page.getByRole('button', {name: /Format paste/}).click();
+  await page.getByRole('button', {name: 'Save song'}).click();
+  await page.getByRole('button', {name: /Original.*G/}).click();
+  const saved = structuredClone(store.song_versions);
+  const controls = page.locator('.transpose');
+  const down = controls.getByRole('button', {name: '\u2212'});
+  await down.click();
+  await down.click();
+  await expect(controls.locator('strong')).toHaveText('F');
+  await expect(page.locator('.line.chords')).toHaveText('| F | Bb | C | Dm |');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await controls.getByText('Reset').click();
+  await expect(page.locator('.line.chords')).toHaveText(original);
+  expect(store.song_versions).toEqual(saved);
+  expect(store.songs[0].original_key).toBe('G');
+});
+
+for (const width of [360, 390, 1280]) test('Tap a chord at ' + width, async ({page}, info) => {
+  await page.setViewportSize({width, height: 820});
+  await page.addInitScript(() => {
+    OscillatorNode.prototype.start = () => { document.body.dataset.played = 'yes'; };
+  });
+  await mockBackend(page);
+  await login(page);
+  const line = 'D/F#    Bm  x2';
+  await addSong(page, 'Practice', line + '\nThese are words');
+  await page.getByRole('button', {name: /Original.*C/}).click();
+  const sheet = page.locator('.sheet');
+  const panel = page.getByRole('dialog');
+  const snap = (name: string) => page.screenshot({path: info.outputPath(name + '-' + width + '.png')});
+  expect(await sheet.locator('.chords').textContent()).toBe(line);
+  await expect(sheet.getByRole('button')).toHaveText(['D/F#','Bm']);
+  await sheet.getByText('Bm', {exact:true}).click();
+  await expect(panel).toContainText('Barre at fret 2');
+  await snap('guitar');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await sheet.getByText('D/F#', {exact:true}).click();
+  await expect(panel.getByRole('heading')).toHaveText('D/F#');
+  await panel.getByText('Piano').click();
+  await expect(panel).toContainText('Middle C');
+  await snap('piano');
+  await panel.getByText('Bass').click();
+  await expect(panel).toContainText('F# · E string · Fret 2');
+  await snap('bass');
+  await expect(page.locator('body')).not.toHaveAttribute('data-played','yes');
+  await panel.getByText('Hear it').click();
+  await expect(page.locator('body')).toHaveAttribute('data-played','yes');
+  await panel.getByText('Close').click();
+  await page.locator('.transpose').getByText('+', {exact:true}).click();
+  await sheet.getByText('Eb/G', {exact:true}).click();
+  await expect(panel.getByRole('heading')).toHaveText('Eb/G');
+});
+
+test('Landscape chord guide fits and closes only on an outside tap', async ({page}, info) => {
+  await page.setViewportSize({width:740, height:360});
+  await mockBackend(page);
+  await login(page);
+  await addSong(page, 'Landscape', 'G    Bm');
+  await page.getByRole('button', {name:/Original.*C/}).click();
+  await expect(page.getByText('Tap a chord to see how to play it')).toBeVisible();
+  const sheet = page.locator('.sheet');
+  expect(await sheet.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+  await sheet.getByText('Bm', {exact:true}).click();
+  const panel = page.getByRole('dialog');
+  for (const instrument of ['Guitar', 'Piano', 'Bass']) {
+    await panel.getByText(instrument, {exact:true}).click();
+    await expect(panel.getByText('Hear it')).toBeInViewport({ratio:1});
+    expect(await panel.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+    await page.screenshot({path:info.outputPath(instrument + '-landscape.png')});
+  }
+  const box = (await panel.boundingBox())!;
+  await page.mouse.click(box.x + 5, box.y + box.height / 2);
+  await expect(panel).toBeVisible();
+  await page.mouse.click(box.x - 5, box.y + box.height / 2);
+  await expect(panel).toHaveCount(0);
+});
+
+test.describe('Stacked chord rows', () => {
+  test.use({hasTouch:true, viewport:{width:360, height:740}});
+
+  test('touching near the bottom opens the chord in that row', async ({page}) => {
+    await mockBackend(page);
+    await login(page);
+    await addSong(page, 'Stacked', 'G    D\nC    F\nA    E');
+    await page.getByRole('button', {name:/Original.*C/}).click();
+    const rows = page.locator('.sheet .chords');
+    await expect(rows).toHaveCount(3);
+    for (const [i, name] of ['G', 'C', 'A'].entries()) {
+      const row = rows.nth(i);
+      const box = (await row.boundingBox())!;
+      const chord = (await row.getByText(name, {exact:true}).boundingBox())!;
+      await page.touchscreen.tap(chord.x + chord.width / 2, box.y + box.height * 0.9);
+      const panel = page.getByRole('dialog');
+      await expect(panel.getByRole('heading')).toHaveText(name);
+      await panel.getByText('Close').tap();
+      await expect(panel).toHaveCount(0);
+    }
+  });
+});
+
+for (const width of [360, 390, 1280]) test('Instrument profiles at ' + width, async ({page}, info) => {
+  await page.setViewportSize({width, height:850});
+  const {store} = await mockBackend(page);
+  await login(page);
+  await addSong(page, 'Morning Light', 'G    C\nMorning light');
+  const button = (name: string) => page.getByRole('button', {name, exact:true});
+  async function shot(name: string) {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({path:info.outputPath(name + '-' + width + '.png'), fullPage:true});
+  }
+  for (const name of ['Vocal','Drums','Guitar','Piano','Bass','Vocal','Show everything']) {
+    await button('Settings').click();
+    await button(name).click();
+    if (name === 'Piano') {
+      await page.reload();
+      await button('Settings').click();
+      await shot('settings');
+    }
+    await expect(button(name)).toHaveAttribute('aria-pressed','true');
+    await page.locator('nav').getByRole('button',{name:/Songs/}).click();
+    await page.getByRole('button',{name:/Original.*C/}).click();
+    const chords = name !== 'Vocal' && name !== 'Drums';
+    await expect(page.locator('.sheet .chords')).toHaveCount(chords ? 1 : 0);
+    await expect(page.locator('.chord-hint')).toHaveCount(chords ? 1 : 0);
+    await expect(page.locator('.lyrics')).toHaveText('Morning light');
+    if (name === 'Show everything') {
+      await expect(page.locator('.player-notes')).toHaveCount(0);
+      break;
+    }
+    if (chords) {
+      await page.locator('.sheet button').first().click();
+      await expect(button(name)).toHaveAttribute('aria-pressed','true');
+      await button('Close').click();
+    }
+    if (store.song_notes.length < 5) {
+      await expect(page.locator('.note-text')).toHaveCount(0);
+      await button('Add notes').click();
+      const input = page.getByLabel(name + ' notes');
+      await expect(input).toHaveAttribute('maxlength','5000');
+      await input.fill(name === 'Vocal' ? 'Join on the second verse' : 'Count in four for ' + name);
+      if (name === 'Piano') await shot('editing');
+      await button('Save notes').click();
+      await expect(button('Edit notes')).toBeVisible();
+      if (name === 'Piano') await shot('piano');
+    }
+    if (name === 'Vocal') {
+      await expect(page.locator('.note-text')).toContainText('Join on the second verse');
+      await shot('vocal');
+    }
+    await button('Back').click();
+  }
+  expect(store.song_notes.map(n => n.instrument)).toEqual(['vocal','drums','guitar','piano','bass']);
+});
+
+test('Notes survive a revision clash and a cancelled song change', async ({page}) => {
+  const {store} = await mockBackend(page);
+  await login(page);
+  await page.getByRole('button',{name:'Settings'}).click();
+  await page.getByRole('button',{name:'Bass', exact:true}).click();
+  await addSong(page, 'First song', 'G   C\nFirst');
+  await addSong(page, 'Second song', 'A   D\nSecond');
+  await page.locator('nav').getByRole('button',{name:/Programs/}).click();
+  await page.getByRole('button',{name:'Add program'}).click();
+  await page.getByLabel('Program name').fill('Practice');
+  await page.getByLabel('Date & time (India)').fill('2026-12-05T18:00');
+  for (const v of store.song_versions) await page.getByLabel('Add song').selectOption(v.id);
+  await page.getByRole('button',{name:'Save program'}).click();
+  await page.getByText('Practice',{exact:true}).first().click();
+  await page.getByRole('button',{name:/Start reading/}).click();
+  await page.getByText('Add notes').click();
+  const input = page.getByLabel('Bass notes');
+  await input.fill('Quiet intro');
+  await page.getByText('Save notes').click();
+  await page.getByText('Edit notes').click();
+  store.song_notes[0].revision++;
+  await input.fill('New intro');
+  await page.getByText('Save notes').click();
+  await expect(page.locator('.error')).toContainText('CONFLICT');
+  await expect(input).toHaveValue('New intro');
+  const next = page.getByRole('button',{name:/Next/});
+  page.once('dialog', d => d.dismiss());
+  await next.click();
+  await expect(input).toHaveValue('New intro');
+  page.once('dialog', d => d.accept());
+  await next.click();
+  await expect(page.locator('.reader h1')).toHaveText('Second song');
+  await expect(page.getByText('Add notes')).toBeVisible();
+  expect(store.song_notes[0].notes).toBe('Quiet intro');
+});
+
+async function mockPitch(page: Page) {
+  await page.addInitScript(() => {
+    const test = window as typeof window & {tone?: OscillatorNode; track?: MediaStreamTrack};
+    navigator.mediaDevices.getUserMedia = async () => {
+      const audio = new AudioContext();
+      const tone = test.tone = audio.createOscillator();
+      const output = audio.createMediaStreamDestination();
+      tone.connect(output);
+      tone.start();
+      test.track = output.stream.getAudioTracks()[0];
+      return output.stream;
+    };
+  });
+}
+
+for (const width of [360, 390, 1280]) test('Pitch meter at ' + width, async ({page}, info) => {
+  await page.setViewportSize({width, height:800});
+  await mockBackend(page);
+  await mockPitch(page);
+  await login(page);
+  const panel = page.getByRole('dialog');
+  const open = page.getByRole('button', {name:'Check my pitch'});
+  const start = panel.getByText('Start listening');
+  const state = () => page.evaluate(() => (window as any).track?.readyState);
+  const pitch = (hz: number) => page.evaluate(value => { (window as any).tone.frequency.value = value; }, hz);
+  await open.click();
+  expect(await state()).toBeUndefined();
+  await expect(panel).toContainText('Nothing is recorded.');
+  await start.click();
+  await expect(panel.locator('.pitch-note')).toHaveText('A4');
+  await expect(panel).toContainText('In tune');
+  await expect(panel.getByText('Stop')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('home-' + width + '.png')});
+  await pitch(434);
+  await expect(panel).toContainText('A little low');
+  await pitch(446);
+  await expect(panel).toContainText('A little high');
+  await pitch(0);
+  await expect(panel).toContainText('Sing or play one note');
+  await panel.getByText('Stop').click();
+  await expect.poll(state).toBe('ended');
+  await panel.getByText('Close').click();
+  await addSong(page, 'Pitch practice', 'C   F');
+  await page.getByRole('button',{name:/Original.*C/}).click();
+  await page.locator('.transpose').getByText('+',{exact:true}).click();
+  await open.click();
+  await start.click();
+  await expect.poll(state).toBe('live');
+  await pitch(466.16);
+  await expect(panel.locator('.pitch-note')).toHaveText('Bb4');
+  await expect(panel).toContainText('In tune');
+  await page.screenshot({path:info.outputPath('reader-' + width + '.png')});
+  await panel.getByText('Close').click();
+  await expect.poll(state).toBe('ended');
+  await open.click();
+  await start.click();
+  await expect.poll(state).toBe('live');
+  await page.evaluate(() => {
+    Object.defineProperty(document,'hidden',{value:true, configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(state).toBe('ended');
+  await expect(start).toBeVisible();
+});
+
+test('Pitch permission denied and permission granted after dismissal', async ({page}) => {
+  await mockBackend(page);
+  await mockPitch(page);
+  await login(page);
+  await page.evaluate(() => {
+    const getStream = navigator.mediaDevices.getUserMedia;
+    navigator.mediaDevices.getUserMedia = async () => {
+      navigator.mediaDevices.getUserMedia = () => new Promise(resolve => {
+        (window as any).allow = () => resolve(getStream());
+      });
+      throw new DOMException('Denied', 'NotAllowedError');
+    };
+  });
+  await page.getByRole('button',{name:'Check my pitch'}).click();
+  const panel = page.getByRole('dialog');
+  await panel.getByText('Start listening').click();
+  await expect(panel.getByRole('alert')).toContainText('The microphone is blocked');
+  await panel.getByText('Start listening').click();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await page.evaluate(() => (window as any).allow());
+  await expect.poll(() => page.evaluate(() => (window as any).track?.readyState)).toBe('ended');
+});
