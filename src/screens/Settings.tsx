@@ -1,3 +1,4 @@
+import {PROFILES} from '../profile';
 import type {Band} from '../useBand';
 
 export function Settings({band}: {band: Band}) {
@@ -5,6 +6,14 @@ export function Settings({band}: {band: Band}) {
   return <>
     <div className="eyebrow">MAKE IT YOURS</div>
     <h1>Settings<span>.</span></h1>
+    <section className="profile-choice" aria-labelledby="profile-title">
+      <h2 id="profile-title">What do you play?</h2>
+      <p className="hint">Saved on this device. Vocal and Drums hide chords.</p>
+      <div>
+        {[...PROFILES, {id: null, name: 'Show everything'}].map(({id, name}) =>
+          <button key={name} aria-pressed={band.profile === id} onClick={() => band.chooseProfile(id)}>{name}</button>)}
+      </div>
+    </section>
     <div className="card">
       <h2>Reading size</h2>
       <p className="muted">Saved on this device.</p>
