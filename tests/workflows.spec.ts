@@ -771,3 +771,68 @@ for (const width of [320,360,390,1280]) test('Reader tuner preserves the song an
   }
   expect(store.song_versions).toEqual(saved);
 });
+
+async function editLongSong(page: Page) {
+  const {store} = await mockBackend(page);
+  const content = Array.from({length:60}, (_,i) => 'E     A\nPractice line ' + i).join('\n\n');
+  store.songs.push({id:'s',title:'Long song',artist:'Band',original_key:'E',links:[],revision:1});
+  store.song_versions.push({id:'v',song_id:'s',name:'Original',key:'E',content,raw_import:content,revision:1});
+  await login(page);
+  await page.locator('nav').getByRole('button',{name:/Songs/}).click();
+  await page.getByRole('button',{name:'Edit Long song'}).click();
+  await expect(page.getByLabel('Song title')).toHaveValue('Long song');
+  return {store,content};
+}
+
+for (const [width,height] of [[320,568],[360,740],[390,844],[844,390],[1280,800]]) {
+  test('Save song and newly added links stay accessible at ' + width, async ({page},info) => {
+    await page.setViewportSize({width,height});
+    const {store,content} = await editLongSong(page);
+    const save = page.getByRole('button',{name:'Save song'});
+    const menu = page.locator('nav');
+    for (const fraction of [0,0.5,1]) {
+      await page.evaluate(f => scrollTo(0,f*(document.documentElement.scrollHeight-innerHeight)),fraction);
+      await expect(save).toBeInViewport({ratio:1});
+      const box = (await save.boundingBox())!;
+      const gap = (await menu.boundingBox())!.y - box.y - box.height;
+      expect(Math.round(gap)).toBe(10);
+    }
+    await page.getByLabel('Reference links').evaluate(el => el.scrollIntoView({block:'center'}));
+    for (let i=1;i<=3;i++) {
+      await page.getByLabel('Reference links').fill('example.com/' + i);
+      await page.getByRole('button',{name:'Add link'}).click();
+      const link = page.locator('.saved-links > div').last();
+      await expect(link).toContainText('example.com/' + i);
+      await expect(link).toBeInViewport({ratio:1});
+      const row = (await link.boundingBox())!;
+      expect(row.y + row.height).toBeLessThanOrEqual((await save.boundingBox())!.y - 10);
+      expect(await link.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left+30,r.top+r.height/2));
+      })).toBe(true);
+    }
+    await page.screenshot({path:info.outputPath('links-' + width + '.png')});
+    await page.evaluate(() => scrollTo(0,document.documentElement.scrollHeight/2));
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(height);
+    // Click the visible position without Playwright scrolling the button into view.
+    const box = (await save.boundingBox())!;
+    await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+    await expect(page.getByText('Saved successfully')).toBeVisible();
+    expect(store.songs[0].links).toHaveLength(3);
+    expect(store.song_versions[0].content).toBe(content);
+  });
+}
+
+test('Failed Save song stays visible and keeps edits midway through a long song', async ({page},info) => {
+  await page.setViewportSize({width:390,height:844});
+  const {store} = await editLongSong(page);
+  await page.getByLabel('Artist').fill('Updated artist');
+  store.songs[0].revision++;
+  await page.evaluate(() => scrollTo(0,1500));
+  await page.getByRole('button',{name:'Save song'}).click();
+  const error = page.locator('main > .error');
+  await expect(error).toContainText('CONFLICT');
+  await expect(error).toBeInViewport({ratio:1});
+  await expect(page.getByLabel('Artist')).toHaveValue('Updated artist');
+  await page.screenshot({path:info.outputPath('conflict.png')});
+});

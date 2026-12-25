@@ -1,5 +1,5 @@
 import {readSongFile} from '../importFile';
-import {useState, useRef, useEffect} from 'react';
+import {useState, useRef, useEffect, useLayoutEffect} from 'react';
 import {cleanLink, MAX_LINKS, linkName} from '../links';
 import {keyOpts} from '../format';
 import {parsePaste, serializeParsed} from '../music';
@@ -59,11 +59,21 @@ export function SongEdit({band}: {band: Band}) {
     setError(message);
     input.current?.focus();
   }
+  const savedLinks = useRef<HTMLDivElement>(null);
+  const revealLink = useRef(false);
+  useLayoutEffect(() => {
+    if (!revealLink.current) return;
+    revealLink.current = false;
+    savedLinks.current?.lastElementChild?.scrollIntoView({block: 'nearest'});
+  }, [edit.links.length]);
+
   function addLink() {
     const link = cleanLink(draft);
     if (edit.links.length >= MAX_LINKS) return warn('You can add up to ' + MAX_LINKS + ' links. Remove one first.');
     if (!link) return warn('Enter a web address like example.com.');
     changeEdit({links: [...edit.links, link]});
+    revealLink.current = true;
+    input.current?.scrollIntoView();
     setDraft('');
     setError('');
     input.current?.focus();
@@ -125,7 +135,7 @@ export function SongEdit({band}: {band: Band}) {
         <button type="button" onClick={addLink}>Add link</button>
       </div>
       {error && <p role="alert" className="warning">{error}</p>}
-      {edit.links.length > 0 && <div className="saved-links">{edit.links.map((url, i) => <div key={i}>
+      {edit.links.length > 0 && <div className="saved-links" ref={savedLinks}>{edit.links.map((url, i) => <div key={i}>
         <b>{linkName(url)}</b>
         <span>{url.replace(/^https?:\/\/(www\.)?/, '')}</span>
         <button type="button" aria-label={'Remove ' + linkName(url) + ' link'} onClick={() => {
