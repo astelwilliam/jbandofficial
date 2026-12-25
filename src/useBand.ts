@@ -225,7 +225,7 @@ export function useBand() {
     setScreen('songEdit');
   };
   const changeEdit = (x: Partial<typeof edit>) => {
-    setEdit({...edit, ...x});
+    setEdit(now => ({...now, ...x}));
     setDirty(true);
   };
   const saveSong = () => action(async () => {
