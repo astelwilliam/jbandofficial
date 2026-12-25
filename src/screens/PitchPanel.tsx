@@ -81,14 +81,14 @@ export function PitchPanel({readKey, tuner}: Props) {
   }
 
   return <>
-    <button className="link pitch-trigger" onClick={() => {
+    <button className={tuner ? undefined : 'link pitch-trigger'} onClick={() => {
       setError('');
       if (tuner) {
         setInstrument(tuner);
         setChosen(null);
       }
       dialog.current?.showModal();
-    }}>{title}</button>
+    }}>{tuner && <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v7a4 4 0 0 0 8 0V3M12 14v7"/></svg></span>}{title}</button>
     <dialog ref={dialog} className={tuner ? 'pitch-panel tuner' : 'pitch-panel'} aria-labelledby={titleId} onCancel={stop}
       onClick={e => {
         if (e.target !== e.currentTarget) return;

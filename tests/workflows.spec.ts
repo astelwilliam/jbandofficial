@@ -736,40 +736,85 @@ test('Tuner follows Bass and releases the microphone on dismissal and background
   await expect.poll(() => page.evaluate(old => (window as any).track !== old && (window as any).track.readyState === 'ended',previous)).toBe(true);
 });
 
-for (const width of [320,360,390,1280]) test('Reader tuner preserves the song and display key at ' + width, async ({page},info) => {
-  await page.setViewportSize({width,height:844});
-  const {store} = await mockBackend(page);
+async function seedTunerSong(page: Page) {
+  const b = await mockBackend(page);
+  b.store.songs.push({id:'s',title:'Open Skies',artist:'Band',original_key:'E',links:[],revision:1});
+  b.store.song_versions.push({id:'v',song_id:'s',name:'Original',key:'E',content:'E     A\nMorning light',raw_import:'E     A\nMorning light',revision:1});
   await login(page);
-  await addSong(page,'Open Skies','C    F\nMorning light');
-  const saved = structuredClone(store.song_versions);
-  const button = (name: string) => page.getByRole('button',{name,exact:true});
-  const panel = page.getByRole('dialog',{name:'Tuner'});
-  for (const instrument of ['guitar','bass']) {
-    if (instrument === 'bass') {
-      await button('Settings').click();
-      await button('Bass').click();
-      await page.locator('.back').click();
+  return b;
+}
+for (const [width,height] of [[320,568],[360,740],[390,844],[844,390],[1280,800]]) {
+  test('common tuner at ' + width, async ({page}, info) => {
+    await page.setViewportSize({width,height});
+    const {store} = await seedTunerSong(page);
+    const nav = page.locator('nav');
+    const menu = nav.locator(':scope > button');
+    const panel = page.getByRole('dialog',{name:'Tuner'});
+    const tuner = page.getByRole('button',{name:'Tuner',exact:true});
+    for (const tab of ['Home','Songs','Calendar','Programs']) {
+      await menu.filter({hasText:tab}).click();
+      await expect(tuner).toHaveCount(1);
+      await expect(tuner).toBeInViewport({ratio:1});
+      const boxes = await menu.evaluateAll(n => n.map(e => {const r=e.getBoundingClientRect();return {t:r.top,l:r.left,r:r.right,h:r.height,fits:e.scrollWidth<=e.clientWidth}}));
+      expect(boxes.length).toBe(5);
+      expect(new Set(boxes.map(b => Math.round(b.t))).size).toBe(1);
+      expect(new Set(boxes.map(b => Math.round(b.h))).size).toBe(1);
+      expect(boxes.every(b => b.fits && b.h >= 44 && b.r-b.l >= 44)).toBe(true);
+      for (let i=1;i<5;i++) expect(boxes[i].l).toBeGreaterThanOrEqual(boxes[i-1].r-0.5);
+      const n = (await nav.boundingBox())!;
+      expect(boxes[0].l >= n.x && boxes[4].r <= n.x+n.width).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await tuner.click();
+      await expect(panel).toBeVisible();
+      await expect(panel.getByText('Nothing is recorded.')).toBeInViewport({ratio:1});
+      const p = (await panel.boundingBox())!;
+      expect(Math.abs(p.x+p.width/2-width/2)).toBeLessThan(2);
+      expect(Math.abs(p.y+p.height/2-height/2)).toBeLessThan(2);
+      if (tab==='Home') await page.screenshot({path:info.outputPath(`panel-${width}.png`)});
+      await panel.getByText('Close').click();
+      await expect(menu.filter({hasText:tab})).toHaveClass('active');
+      if (tab==='Home') await page.screenshot({path:info.outputPath(`home-${width}.png`)});
     }
+    await menu.filter({hasText:'Songs'}).click();
+    await page.getByRole('button',{name:'Edit Open Skies'}).click();
+    await page.getByLabel('Song title').fill('Not saved yet');
+    await tuner.click(); await panel.getByText('Close').click();
+    await expect(page.getByLabel('Song title')).toHaveValue('Not saved yet');
+    expect(store.songs[0].title).toBe('Open Skies');
+    page.once('dialog', d => d.accept());
+    await menu.filter({hasText:'Songs'}).click();
     await page.getByRole('button',{name:/Open Open Skies/}).click();
-    await button('+').click();
-    await expect(page.locator('.transpose strong')).toHaveText('Db');
-    await expect(button('Check my pitch')).toBeVisible();
-    await expect(button('Tuner')).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    if (instrument === 'bass') await page.screenshot({path:info.outputPath('song-' + width + '.png')});
-    for (const exit of ['Close','Escape']) {
-      await button('Tuner').click();
-      await expect(panel.getByLabel('Instrument')).toHaveValue(instrument);
-      if (exit === 'Close') await button('Close').click();
-      else await page.keyboard.press('Escape');
-      await expect(panel).toBeHidden();
-      await expect(page.locator('.reader h1')).toHaveText('Open Skies');
-      await expect(page.locator('.transpose strong')).toHaveText('Db');
-      await expect(page.locator('.sheet .lyrics')).toHaveText('Morning light');
-    }
-    await button('Back').click();
+    await expect(page.locator('.reader h1')).toHaveText('Open Skies');
+    await expect(page.getByRole('button',{name:'Check my pitch'})).toBeVisible();
+    await expect(tuner).toHaveCount(0);
+    await expect(nav).toHaveCount(0);
+    await page.screenshot({path:info.outputPath(`song-${width}.png`)});
+  });
+}
+
+test('Menu tuner follows Bass in Settings, program details and the program editor', async ({page}) => {
+  const {store} = await mockBackend(page);
+  store.programs.push({id:'p',title:'Practice',starts_at:'2026-12-01T12:00:00Z',location:'Hall',notes:'',revision:1});
+  await login(page);
+  const menu = page.locator('nav');
+  async function checkBass() {
+    await menu.getByRole('button',{name:'Tuner',exact:true}).click();
+    const panel = page.getByRole('dialog',{name:'Tuner'});
+    await expect(panel.getByLabel('Instrument')).toHaveValue('bass');
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
   }
-  expect(store.song_versions).toEqual(saved);
+  await page.getByRole('button',{name:'Settings'}).click();
+  await page.getByRole('button',{name:'Bass',exact:true}).click();
+  await checkBass();
+  await menu.getByRole('button',{name:/Programs/}).click();
+  await page.getByText('Practice',{exact:true}).click();
+  await checkBass();
+  await page.getByRole('button',{name:'Edit program'}).click();
+  await page.getByLabel('Program name').fill('Draft practice');
+  await checkBass();
+  await expect(page.getByLabel('Program name')).toHaveValue('Draft practice');
+  expect(store.programs[0].title).toBe('Practice');
 });
 
 async function editLongSong(page: Page) {

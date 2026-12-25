@@ -49,7 +49,6 @@ export function Reader({band}: {band: Band}) {
       {error && <p className="error">{error}</p>}
       {lines.some((l, i) => l.kind === 'chords' && lines[i + 1]?.kind === 'lyrics' && hasTranspositionCollision(l.text, steps, preferFlat)) && <p className="warning">Some transposed chords need extra spacing and may not align with lyrics. Review before performing.</p>}
       <PitchPanel readKey={band.readKey}/>
-      <PitchPanel tuner={profile === 'bass' ? 'bass' : 'guitar'}/>
       {player && <div className="player-notes">
         {noteEdit ? <>
           <label>{player.name} notes

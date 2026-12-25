@@ -1,6 +1,7 @@
 import {Calendar} from './screens/Calendar';
 import {Home} from './screens/Home';
 import {Login} from './screens/Login';
+import {PitchPanel} from './screens/PitchPanel';
 import {ProgramDetail} from './screens/ProgramDetail';
 import {ProgramEdit} from './screens/ProgramEdit';
 import {Programs} from './screens/Programs';
@@ -50,6 +51,7 @@ export default function App() {
     </main>
     <nav>
       {tabs.map(([id, icon, label]) => <button key={id} className={screen === id ? 'active' : ''} onClick={() => go(id)}><span>{icon}</span>{label}</button>)}
+      <PitchPanel tuner={band.profile === 'bass' ? 'bass' : 'guitar'}/>
     </nav>
   </div>;
 }
