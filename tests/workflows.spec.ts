@@ -735,3 +735,39 @@ test('Tuner follows Bass and releases the microphone on dismissal and background
   await page.evaluate(() => (window as any).allow());
   await expect.poll(() => page.evaluate(old => (window as any).track !== old && (window as any).track.readyState === 'ended',previous)).toBe(true);
 });
+
+for (const width of [320,360,390,1280]) test('Reader tuner preserves the song and display key at ' + width, async ({page},info) => {
+  await page.setViewportSize({width,height:844});
+  const {store} = await mockBackend(page);
+  await login(page);
+  await addSong(page,'Open Skies','C    F\nMorning light');
+  const saved = structuredClone(store.song_versions);
+  const button = (name: string) => page.getByRole('button',{name,exact:true});
+  const panel = page.getByRole('dialog',{name:'Tuner'});
+  for (const instrument of ['guitar','bass']) {
+    if (instrument === 'bass') {
+      await button('Settings').click();
+      await button('Bass').click();
+      await page.locator('.back').click();
+    }
+    await page.getByRole('button',{name:/Open Open Skies/}).click();
+    await button('+').click();
+    await expect(page.locator('.transpose strong')).toHaveText('Db');
+    await expect(button('Check my pitch')).toBeVisible();
+    await expect(button('Tuner')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (instrument === 'bass') await page.screenshot({path:info.outputPath('song-' + width + '.png')});
+    for (const exit of ['Close','Escape']) {
+      await button('Tuner').click();
+      await expect(panel.getByLabel('Instrument')).toHaveValue(instrument);
+      if (exit === 'Close') await button('Close').click();
+      else await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+      await expect(page.locator('.reader h1')).toHaveText('Open Skies');
+      await expect(page.locator('.transpose strong')).toHaveText('Db');
+      await expect(page.locator('.sheet .lyrics')).toHaveText('Morning light');
+    }
+    await button('Back').click();
+  }
+  expect(store.song_versions).toEqual(saved);
+});

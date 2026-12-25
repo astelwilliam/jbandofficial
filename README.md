@@ -4,7 +4,7 @@ Private worship-band library and program planner. "J" stands for Jesus.
 
 J Band is a private music and event management app for one worship band: one place for songs, lyrics and chords, rehearsals, programs and setlists, instead of scattered documents and messaging apps. It works on desktop and mobile and can be installed on a phone like a normal app.
 
-On Home, open **Tuner** and start listening. Play one string at a time, tap a string to lock it or tap again for automatic detection. Choose **Any other** to tune to the nearest note. Nothing is recorded.
+On Home or in a song, open **Tuner** and start listening. Play one string at a time, tap a string to lock it or tap again for automatic detection. Choose **Any other** to tune to the nearest note. Nothing is recorded.
 
 **Stack:** React + TypeScript, Vite 6.4.5, CSS-based responsive interface, PWA. Supabase (PostgreSQL 17, Supabase Auth, Row Level Security, PostgreSQL RPC functions, Supabase Realtime Broadcast). Cloudflare Pages, HTTPS, with separate testing and production deployments. Free / low-cost infrastructure.
 
