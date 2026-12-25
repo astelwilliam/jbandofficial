@@ -106,3 +106,22 @@
 .round {position:relative; font-size:0}
 .round::before, .round::after {content:""; position:absolute; inset:0; margin:auto; width:16px; height:3px; border-radius:1px; background:currentColor}
 .round::after {width:3px; height:16px}
+
+.pitch-trigger ~ .pitch-trigger {margin-left:20px}
+.tuner {padding-inline:16px}
+.tuner label {display:flex; align-items:center; gap:14px; margin:8px 0 0}
+.tuner select {flex:1; min-width:0; margin:0; padding:8px; font-size:16px; font-weight:400}
+.tuner-strings {display:flex; gap:4px; margin-top:12px}
+.tuner-strings button {flex:1; min-width:0; padding:0; border-radius:10px}
+.tuner-strings [aria-current=true] {background:#662037; border-color:#ffacc1}
+.tuner-strings [aria-pressed=true] {background:#f6b4c4; color:#260911; font-weight:700; text-decoration:underline; text-underline-offset:4px}
+.tuner .pitch-scale {background:linear-gradient(to right,#67535b 45%,#6bd9a0 45% 55%,#67535b 55%)}
+@media (max-height:450px) {
+  .tuner {max-height:99dvh; padding-block:0 3px}
+  .tuner label, .tuner-strings {margin-top:2px}
+  .tuner select {min-height:40px}
+  .tuner .pitch-note {font-size:36px; line-height:1.1}
+  .tuner .pitch-scale {margin-top:10px}
+  .tuner .pitch-labels {margin-top:4px}
+  .tuner p {margin:2px 0}
+}

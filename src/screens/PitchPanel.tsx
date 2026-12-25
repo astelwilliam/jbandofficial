@@ -1,16 +1,30 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {TUNINGS, lowestFor, readTuner, stringName} from '../tuner';
+import {useId, useCallback, useEffect, useRef, useState} from 'react';
 import {usesFlats} from '../music';
 import {listen, noteAt} from '../pitch';
 
 const feedback = {low: 'A little low', good: 'In tune', high: 'A little high'};
 
-export function PitchPanel({readKey}: {readKey: string}) {
+const stringFeedback = {low: 'Too low, tighten', good: 'In tune', high: 'Too high, loosen'};
+const otherFeedback = {low: 'Too low', good: 'In tune', high: 'Too high'};
+
+type Props = {readKey: string; tuner?: never} | {tuner: 'bass' | 'guitar'; readKey?: never};
+
+export function PitchPanel({readKey, tuner}: Props) {
+  const titleId = useId();
+  const title = tuner ? 'Tuner' : 'Check my pitch';
+  const [instrument, setInstrument] = useState<string>(tuner ?? '');
+  const [chosen, setChosen] = useState<number | null>(null);
+  const strings = TUNINGS.find(t => t.id === instrument)?.strings ?? [];
   const dialog = useRef<HTMLDialogElement>(null);
   const session = useRef<{release?: () => void} | null>(null);
   const [active, setActive] = useState(false);
   const [hz, setHz] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const note = hz === null ? null : noteAt(hz, usesFlats(readKey));
+  const reading = tuner && hz !== null ? readTuner(hz, strings, chosen) : null;
+  const note = reading ?? (hz === null ? null : noteAt(hz, usesFlats(readKey ?? 'C')));
+  const messages = !tuner ? feedback : strings.length ? stringFeedback : otherFeedback;
+  const prompt = !tuner ? 'Sing or play one note' : strings.length ? 'Play one string' : 'Play one note';
 
   const stop = useCallback(() => {
     const previous = session.current;
@@ -31,7 +45,7 @@ export function PitchPanel({readKey}: {readKey: string}) {
     };
   }, [stop]);
 
-  async function start() {
+  async function start(lowest?: number) {
     const current: {release?: () => void} = {};
     session.current = current;
     setActive(true);
@@ -39,7 +53,7 @@ export function PitchPanel({readKey}: {readKey: string}) {
     try {
       const release = await listen(value => {
         if (session.current === current) setHz(value);
-      });
+      }, lowest);
       // Permission can arrive after Stop, dismissal or a new listening session.
       if (session.current !== current) release();
       else current.release = release;
@@ -47,6 +61,17 @@ export function PitchPanel({readKey}: {readKey: string}) {
       if (session.current !== current) return;
       stop();
       setError(e instanceof Error ? e.message : 'Could not start the microphone.');
+    }
+  }
+
+  function switchInstrument(id: string) {
+    const next = TUNINGS.find(t => t.id === id);
+    if (!next) return;
+    setInstrument(id);
+    setChosen(null);
+    if (active) {
+      stop();
+      void start(lowestFor(next.strings));
     }
   }
 
@@ -58,26 +83,43 @@ export function PitchPanel({readKey}: {readKey: string}) {
   return <>
     <button className="link pitch-trigger" onClick={() => {
       setError('');
+      if (tuner) {
+        setInstrument(tuner);
+        setChosen(null);
+      }
       dialog.current?.showModal();
-    }}>Check my pitch</button>
-    <dialog ref={dialog} className="pitch-panel" aria-labelledby="pitch-title" onCancel={stop}
+    }}>{title}</button>
+    <dialog ref={dialog} className={tuner ? 'pitch-panel tuner' : 'pitch-panel'} aria-labelledby={titleId} onCancel={stop}
       onClick={e => {
         if (e.target !== e.currentTarget) return;
         const box = e.currentTarget.getBoundingClientRect();
         if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) close();
       }}>
       <div className="heading">
-        <h2 id="pitch-title">Check my pitch</h2>
+        <h2 id={titleId}>{title}</h2>
         <button className="link" onClick={close}>Close</button>
       </div>
+      {tuner && <>
+        <label>Instrument
+          <select value={instrument} onChange={e => switchInstrument(e.target.value)}>
+            {TUNINGS.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+        {strings.length > 0 && <div className="tuner-strings" role="group" aria-label="Strings">
+          {strings.map((midi, i) => <button key={midi} aria-pressed={chosen === i}
+            aria-label={stringName(midi) + ', string ' + (strings.length - i)}
+            aria-current={reading?.string === i}
+            onClick={() => setChosen(chosen === i ? null : i)}>{stringName(midi)}</button>)}
+        </div>}
+      </>}
       <div className="pitch-note">{note ? <>{note.name}<small>{note.octave}</small></> : '–'}</div>
       <div className="pitch-scale" aria-hidden="true">
-        {note && <i style={{left: (50 + note.cents) + '%'}}/>}
+        {note && <i style={{left: Math.max(0, Math.min(100, 50 + note.cents)) + '%'}}/>}
       </div>
       <div className="pitch-labels" aria-hidden="true"><span>Low</span><span>High</span></div>
       {error ? <p role="alert">{error}</p> :
-        <p role="status">{note ? feedback[note.tune] : 'Sing or play one note'}</p>}
-      <button className="primary full" onClick={active ? stop : start}>{active ? 'Stop' : 'Start listening'}</button>
+        <p role="status">{note ? messages[note.tune] : prompt}</p>}
+      <button className="primary full" onClick={active ? stop : () => start(tuner ? lowestFor(strings) : undefined)}>{active ? 'Stop' : 'Start listening'}</button>
       <p className="hint">Nothing is recorded.</p>
     </dialog>
   </>;
