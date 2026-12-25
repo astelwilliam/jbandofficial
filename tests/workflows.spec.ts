@@ -130,3 +130,26 @@ test('Landscape chord guide fits and closes only on an outside tap', async ({pag
   await page.mouse.click(box.x - 5, box.y + box.height / 2);
   await expect(panel).toHaveCount(0);
 });
+
+test.describe('Stacked chord rows', () => {
+  test.use({hasTouch:true, viewport:{width:360, height:740}});
+
+  test('touching near the bottom opens the chord in that row', async ({page}) => {
+    await mockBackend(page);
+    await login(page);
+    await addSong(page, 'Stacked', 'G    D\nC    F\nA    E');
+    await page.getByRole('button', {name:/Original.*C/}).click();
+    const rows = page.locator('.sheet .chords');
+    await expect(rows).toHaveCount(3);
+    for (const [i, name] of ['G', 'C', 'A'].entries()) {
+      const row = rows.nth(i);
+      const box = (await row.boundingBox())!;
+      const chord = (await row.getByText(name, {exact:true}).boundingBox())!;
+      await page.touchscreen.tap(chord.x + chord.width / 2, box.y + box.height * 0.9);
+      const panel = page.getByRole('dialog');
+      await expect(panel.getByRole('heading')).toHaveText(name);
+      await panel.getByText('Close').tap();
+      await expect(panel).toHaveCount(0);
+    }
+  });
+});
