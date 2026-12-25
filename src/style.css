@@ -101,3 +101,8 @@
 .song .references {pointer-events:none}
 .song .references a {pointer-events:auto}
 .version .link {flex:1; min-height:44px; text-align:left}
+
+/* The + is drawn, not typed: a typed + sits lower in some fonts. */
+.round {position:relative; font-size:0}
+.round::before, .round::after {content:""; position:absolute; inset:0; margin:auto; width:16px; height:3px; border-radius:1px; background:currentColor}
+.round::after {width:3px; height:16px}

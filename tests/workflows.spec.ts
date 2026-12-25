@@ -586,3 +586,44 @@ test.describe('Song card touch navigation', () => {
     expect(await page.evaluate(() => scrollY)).toBe(0);
   });
 });
+
+test('Reader warns only when transposed chords can move out of alignment with words', async ({page}) => {
+  await mockBackend(page);
+  await login(page);
+  await addSong(page, 'Strumming', 'E Esus4   (Strumming DDU D)\n\nI am here');
+  await page.getByRole('button', {name:/Open Strumming/}).click();
+  await expect(page.locator('.sheet .chords')).toContainText('Esus4');
+  await expect(page.locator('.sheet .blank')).toHaveCount(1);
+  const up = page.locator('.transpose').getByRole('button', {name:'+', exact:true});
+  const warning = page.getByText(/Some transposed chords need extra spacing/);
+  for (const key of ['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B']) {
+    await expect(page.locator('.transpose strong')).toHaveText(key);
+    await expect(warning).toHaveCount(0);
+    await up.click();
+  }
+  await page.getByRole('button', {name:'Back', exact:true}).click();
+  await addSong(page, 'With lyrics', 'G D A\nI am here');
+  await page.getByRole('button', {name:/Open With lyrics/}).click();
+  await expect(warning).toHaveCount(0);
+  await up.click();
+  await expect(warning).toBeVisible();
+  await page.getByText('Reset', {exact:true}).click();
+  await expect(warning).toHaveCount(0);
+});
+
+for (const width of [360,390,1280]) test('Centered add buttons at ' + width, async ({page}, info) => {
+  await page.setViewportSize({width,height:844});
+  await mockBackend(page);
+  await login(page);
+  for (const [screen, label] of [['Songs','Add song'],['Calendar','Add event'],['Programs','Add program']]) {
+    await page.locator('nav').getByRole('button', {name:new RegExp(screen)}).click();
+    const button = page.getByRole('button', {name:label, exact:true});
+    await expect(button).toBeVisible();
+    const strokes = await button.evaluate(el => ['::before','::after'].map(part => {
+      const style = getComputedStyle(el,part);
+      return [style.width,style.height,style.marginLeft === style.marginRight,style.marginTop === style.marginBottom];
+    }));
+    expect(strokes).toEqual([['16px','3px',true,true],['3px','16px',true,true]]);
+    await button.screenshot({path:info.outputPath(screen + '-' + width + '.png')});
+  }
+});
