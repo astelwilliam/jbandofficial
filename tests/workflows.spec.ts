@@ -505,3 +505,84 @@ for (const audio of [false,true]) test('Pending import on navigation ' + (audio 
   await page.evaluate(() => (window as any).finishRead());
   await expect(page.getByLabel('Song title')).toHaveValue('');
 });
+
+test.describe('Song card touch navigation', () => {
+  test.use({hasTouch:true});
+
+  for (const width of [360,390,1280]) test('Card controls and Settings Back at ' + width, async ({page}, info) => {
+    await page.setViewportSize({width,height:844});
+    const {store} = await mockBackend(page);
+    store.songs.push({id:'one',title:'Morning Light',artist:'J Band',original_key:'C',tempo:90,revision:1,links:['https://example.com/demo']});
+    store.song_versions.push({id:'first',song_id:'one',name:'Original',key:'C',content:'First version',raw_import:'First version',revision:1});
+    await login(page);
+    const button = (name: string) => page.getByRole('button',{name,exact:true});
+    const card = page.locator('article.song');
+    const shot = async (name: string) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({path:info.outputPath(name + '-' + width + '.png')});
+    };
+    await button('Settings').tap();
+    await page.locator('.back').tap();
+    await expect(page.getByText('WELCOME BACK')).toBeVisible();
+    await page.locator('nav').getByRole('button',{name:/Songs/}).tap();
+    await page.getByPlaceholder(/Search songs/).fill('Morning');
+    await button('Settings').tap();
+    await shot('settings');
+    await button('Settings').tap();
+    await page.locator('.back').tap();
+    await expect(page.getByPlaceholder(/Search songs/)).toHaveValue('Morning');
+    await expect(card.locator('.version')).toHaveCount(0);
+    await shot('card');
+    // Tap over the icon, outside the title's own bounds.
+    await card.tap({position:{x:40,y:40}});
+    await expect(page.locator('.sheet')).toHaveText('First version');
+    await button('Back').tap();
+    await button('Edit Morning Light').tap();
+    await expect(page.getByLabel('Song title')).toHaveValue('Morning Light');
+    await button('Settings').tap();
+    await page.locator('.back').tap();
+    await expect(card).toBeVisible();
+
+    await page.context().route('https://example.com/demo', route => route.fulfill({body:'Mock reference'}));
+    const popup = page.waitForEvent('popup');
+    await card.getByRole('link').tap();
+    const reference = await popup;
+    await expect(reference).toHaveURL('https://example.com/demo');
+    await reference.close();
+    await expect(card).toBeVisible();
+    await button('+ Add version').tap();
+    await page.getByLabel('Version name').fill('Acoustic');
+    await page.getByLabel('Version key').selectOption('D');
+    await page.getByLabel('Editable content').fill('Second version');
+    await button('Save song').tap();
+    await expect(card.locator('.version')).toHaveCount(2);
+    for (const [name,words,key] of [['Original','First version','C'],['Acoustic','Second version','D']]) {
+      await card.locator('.version .link').filter({hasText:name}).tap();
+      await expect(page.locator('.sheet')).toHaveText(words);
+      await expect(page.locator('.transpose strong')).toHaveText(key);
+      await button('Back').tap();
+    }
+    page.once('dialog',d => d.accept());
+    await button('Delete song').tap();
+    await expect(page.getByText('No songs found.')).toBeVisible();
+    expect(store.songs).toHaveLength(0);
+  });
+
+  test('Opening a song far down the library starts at the top', async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    const {store} = await mockBackend(page);
+    for (let i=0;i<40;i++) {
+      const id = String(i);
+      store.songs.push({id,title:'Practice ' + i,artist:'Band',original_key:'C',revision:1,links:[]});
+      store.song_versions.push({id:'v'+id,song_id:id,name:'Original',key:'C',content:'Line\n'.repeat(400),revision:1});
+    }
+    await login(page);
+    await page.locator('nav').getByRole('button',{name:/Songs/}).tap();
+    const last = page.locator('article.song').last();
+    await last.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(3000);
+    await last.tap({position:{x:40,y:40}});
+    await expect(page.locator('.reader h1')).toBeInViewport();
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+});

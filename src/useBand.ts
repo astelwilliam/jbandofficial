@@ -16,6 +16,7 @@ export function useBand() {
   const [password, setPassword] = useState('');
 
   const [screen, setScreen] = useState<Screen>('home');
+  const [beforeSettings, setBeforeSettings] = useState<Screen>('home');
   const [songs, setSongs] = useState<Song[]>([]);
   const [versions, setVersions] = useState<Version[]>([]);
   const [songNotes, setSongNotes] = useState<SongNotes[]>([]);
@@ -185,8 +186,11 @@ export function useBand() {
     setDirty(false);
     setNoteEdit(null);
     setError('');
+    // Going back to a half-typed form would show it empty, so those return to their list.
+    if (s === 'settings' && screen !== 'settings') setBeforeSettings(screen === 'songEdit' ? 'songs' : screen === 'programEdit' ? 'programs' : screen);
     setScreen(s);
   };
+  const leaveSettings = () => go(beforeSettings);
   const action = async (run: () => Promise<void>) => {
     setBusy(true);
     setError('');
@@ -368,6 +372,7 @@ export function useBand() {
     setReadIndex(index);
     setReadKey(list[index].key);
     setScreen('reader');
+    window.scrollTo(0, 0);
   };
   const moveRead = (n: number) => {
     const i = readIndex + n;
@@ -383,7 +388,7 @@ export function useBand() {
   return {
     configured: Boolean(db),
     session, authReady, authorized, email, setEmail, password, setPassword, signIn, signOut,
-    screen, go, busy, connection, notice, error, setError,
+    screen, go, leaveSettings, busy, connection, notice, error, setError,
     songs, versions, programs, items, query, setQuery,
     edit, editSong, changeEdit, saveSong,
     prog, editProgram, changeProg, saveProgram, setlist, selected, setSelected, openProgram, month, setMonth,

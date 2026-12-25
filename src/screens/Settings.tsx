@@ -2,8 +2,9 @@ import {PROFILES} from '../profile';
 import type {Band} from '../useBand';
 
 export function Settings({band}: {band: Band}) {
-  const {font, smallerText, largerText, signOut} = band;
+  const {font, smallerText, largerText, signOut, leaveSettings} = band;
   return <>
+    <button className="back" onClick={leaveSettings}>← Back</button>
     <div className="eyebrow">MAKE IT YOURS</div>
     <h1>Settings<span>.</span></h1>
     <section className="profile-choice" aria-labelledby="profile-title">
