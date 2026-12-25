@@ -1,5 +1,5 @@
 import {useState, useRef} from 'react';
-import {cleanLink, MAX_LINKS} from '../links';
+import {cleanLink, MAX_LINKS, linkName} from '../links';
 import {keyOpts} from '../format';
 import {parsePaste, serializeParsed} from '../music';
 import type {Band} from '../useBand';
@@ -55,13 +55,14 @@ export function SongEdit({band}: {band: Band}) {
         <button type="button" onClick={addLink}>Add link</button>
       </div>
       {error && <p role="alert" className="warning">{error}</p>}
-      {edit.links.map((url, i) => <div className="reference-row" key={i}>
-        <span>{url}</span>
-        <button type="button" onClick={() => {
+      {edit.links.length > 0 && <div className="saved-links">{edit.links.map((url, i) => <div key={i}>
+        <b>{linkName(url)}</b>
+        <span>{url.replace(/^https?:\/\/(www\.)?/, '')}</span>
+        <button type="button" aria-label={'Remove ' + linkName(url) + ' link'} onClick={() => {
           changeEdit({links: edit.links.filter((_, index) => index !== i)});
           setError('');
-        }}>Remove</button>
-      </div>)}
+        }}>×</button>
+      </div>)}</div>}
       <div className="divider"/>
       <div className="two">
         <label>Version name<input required maxLength={100} value={edit.versionName} onChange={e => changeEdit({versionName: e.target.value})}/></label>

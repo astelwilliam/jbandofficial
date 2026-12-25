@@ -73,7 +73,7 @@ for (const width of [360, 390, 1280]) test('reference links at ' + width, async 
   await button('Add link').click();
   await expect(alert).toContainText('10 links');
   await box.clear();
-  for (let i = 0; i < 8; i++) await button('Remove').last().click();
+  for (let i = 0; i < 8; i++) await page.getByRole('button', {name: /^Remove/}).last().click();
   await button('Save song').click();
   await button('Edit Morning Light').click();
   await page.getByLabel('Artist').fill('J Band');

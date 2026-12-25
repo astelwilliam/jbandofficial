@@ -2,6 +2,12 @@
 
 .reference-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;margin-top:8px}
 .reference-row input{margin:0;min-width:0}
-.reference-row span,.references a{overflow-wrap:anywhere;font-size:14px}
-.references{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
-.references a{color:inherit;padding:10px 12px;border-radius:12px;background:#ffffff0d;text-underline-offset:3px}
+.references{display:flex;gap:6px;margin:12px 0 0 62px;padding-right:16px;overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(90deg,#000 calc(100% - 16px),transparent)}
+.versionlist{padding-top:6px}
+.references a{flex:none;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#efb6c3;font-size:12px;line-height:1;text-decoration:none;padding:11px;border:1px solid #ffffff24;border-radius:20px}
+.saved-links{margin-top:10px;border:1px solid #ffffff20;border-radius:12px}
+.saved-links div{display:flex;align-items:center;gap:10px;padding-left:13px;font-size:13px}
+.saved-links div+div{border-top:1px solid #ffffff15}
+.saved-links b{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.saved-links span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#928b8e}
+.saved-links button{border:0;background:none;color:#aaa;font-size:20px;padding:0;width:44px}
