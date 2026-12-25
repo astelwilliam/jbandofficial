@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parsePaste,transposeChord,transposeKey,usesFlats,chordParts,renderTransposed,semitones,hasTranspositionCollision,serializeParsed} from './music';
+import {parsePaste,transposeChord,transposeKey,usesFlats,chordParts,renderTransposed,semitones,hasTranspositionCollision,serializeParsed,isPlayingNote} from './music';
 
 describe('transpose',()=>{
  it.each([['G',2,'A'],['Em',2,'F#m'],['C',2,'D'],['G/B',2,'A/C#'],['Cmaj7',2,'Dmaj7'],['Dsus4',-2,'Csus4'],['Fdim',2,'Gdim'],['Bb',2,'C'],['F#m7',1,'Gm7'],['C/E',-1,'B/D#']])('%s by %i → %s',(c,n,want)=>expect(transposeChord(c,n)).toBe(want));
@@ -40,4 +40,18 @@ describe('ambiguous single-token regression',()=>{
  it('keeps chordpro single chords explicit across formatting and preserves Malayalam',()=>{const input='[G]എന്റെ ഗാനം\nA\n[C]Grace';const p=parsePaste(input);const stored=serializeParsed(p.lines);expect(stored).toContain('{chord:G}');expect(stored).toContain('എന്റെ ഗാനം');const roundtrip=parsePaste(stored);expect(roundtrip.lines[0]).toEqual({kind:'chords',text:'G'});expect(roundtrip.lines[1].text).toBe('എന്റെ ഗാനം');expect(roundtrip.lines[2]).toEqual({kind:'lyrics',text:'A'});expect(roundtrip.lines[3]).toEqual({kind:'chords',text:'C'})});
  it('allows manual explicit single chords and retains spacing',()=>{const p=parsePaste('{chord:   G}\nപാട്ട്');expect(p.lines[0]).toEqual({kind:'chords',text:'   G'});expect(parsePaste(serializeParsed(p.lines)).lines).toEqual(p.lines)});
  it('retains malformed explicit notation as lyrics with warning',()=>{const p=parsePaste('{chord: hello}');expect(p.lines[0].text).toBe('{chord: hello}');expect(p.warnings.join()).toMatch(/Invalid explicit/)})
+});
+
+describe('a letter alone on a line',()=>{
+ const kinds=(s:string)=>parsePaste(s).lines.filter(l=>l.kind!=='blank').map(l=>l.kind+' '+l.text.trim());
+ it.each(['A','B','C','D','E','F','G','Am'])('%s is a chord in a song that writes chords above the words',x=>{const p=parsePaste('G#m   A\nMorning light\n\n'+x+'\nShines on us');expect(p.lines[3]).toEqual({kind:'chords',text:x});expect(p.warnings).toEqual([])});
+ it('keeps its place over the words',()=>expect(renderTransposed(parsePaste('E  B\nLight\n\n    B\nMorning').lines[3].text,2)).toBe('    C#'));
+ it('stays a word right under a chord line, or when the song has no chord lines',()=>{expect(kinds('G  C\nA\nnew day')).toEqual(['chords G  C','lyrics A','lyrics new day']);expect(kinds('[G]Grace\nA\nnew day')).toContain('lyrics A')});
+ it('survives Format paste into editor',()=>{const lines=parsePaste('E  B\nLight\n\nB\nMorning').lines;expect(parsePaste(serializeParsed(lines)).lines).toEqual(lines)});
+});
+
+describe('strumming notes, tabs and capo',()=>{
+ it.each([['E Esus4   (Strumming DDU D)','F# F#sus4 (Strumming DDU D)'],['Esus4 E B5 (DDU DU D)','F#sus4 F# C#5 (DDU DU D)']])('%s changes key without touching the strumming',(line,want)=>{expect(parsePaste(line).lines[0].kind).toBe('chords');expect(renderTransposed(line,2)).toBe(want);expect(chordParts(line).filter(p=>p.chord).map(p=>p.text).join(' ')).toBe(line.split('(')[0].trim().replace(/\s+/g,' '))});
+ it.each(['Strum D UDU D UDU DDU','Strumming: DDU D','Strum pattern - D D U U D U','DDU UDU','D U D U x2','e|-----0-----3---|','E|--------------------------------|','B |--2h3--5/7--|','|--0--2--|','Capo 1','Capo: 3rd fret','capo on 2'])('%s is for the player',line=>expect(isPlayingNote(line)).toBe(true));
+ it.each(['Slowly start strumming..','Strum my heart','A new day','D','DU','You and I','Dum dum dum','E','B','Oh -- my Lord','എന്റെ ഗാനം','Captain of my soul','G | D','Verse: love -- love','',' '])('"%s" is not',line=>expect(isPlayingNote(line)).toBe(false));
 });

@@ -1,8 +1,8 @@
-import {chordLabel, type Line} from './music';
+import {chordLabel, isPlayingNote, type Line} from './music';
 
 export type Profile = 'vocal' | 'guitar' | 'piano' | 'bass' | 'drums';
 
-/** What each player sees. Singers and drummers get the words and sections without the chords. */
+/** What each player sees. Singers and drummers get the words and sections without chords, tabs, strumming or the capo. */
 export const PROFILES: {id: Profile; name: string; chords: boolean}[] = [
   {id: 'vocal', name: 'Vocal', chords: false},
   {id: 'guitar', name: 'Guitar', chords: true},
@@ -21,6 +21,7 @@ export function linesFor(lines: Line[], profile: Profile | null): Line[] {
   const hidden = PROFILES.find(p => p.id === profile)?.chords === false;
   if (!hidden) return lines;
   return lines.flatMap((l): Line[] => {
+    if (l.kind === 'lyrics' && isPlayingNote(l.text)) return [];
     if (l.kind !== 'chords') return [l];
     const name = chordLabel(l.text);
     return name ? [{kind: 'section', text: name}] : [];
