@@ -299,3 +299,92 @@ test('Notes survive a revision clash and a cancelled song change', async ({page}
   await expect(page.getByText('Add notes')).toBeVisible();
   expect(store.song_notes[0].notes).toBe('Quiet intro');
 });
+
+async function mockPitch(page: Page) {
+  await page.addInitScript(() => {
+    const test = window as typeof window & {tone?: OscillatorNode; track?: MediaStreamTrack};
+    navigator.mediaDevices.getUserMedia = async () => {
+      const audio = new AudioContext();
+      const tone = test.tone = audio.createOscillator();
+      const output = audio.createMediaStreamDestination();
+      tone.connect(output);
+      tone.start();
+      test.track = output.stream.getAudioTracks()[0];
+      return output.stream;
+    };
+  });
+}
+
+for (const width of [360, 390, 1280]) test('Pitch meter at ' + width, async ({page}, info) => {
+  await page.setViewportSize({width, height:800});
+  await mockBackend(page);
+  await mockPitch(page);
+  await login(page);
+  const panel = page.getByRole('dialog');
+  const open = page.getByRole('button', {name:'Check my pitch'});
+  const start = panel.getByText('Start listening');
+  const state = () => page.evaluate(() => (window as any).track?.readyState);
+  const pitch = (hz: number) => page.evaluate(value => { (window as any).tone.frequency.value = value; }, hz);
+  await open.click();
+  expect(await state()).toBeUndefined();
+  await expect(panel).toContainText('Nothing is recorded.');
+  await start.click();
+  await expect(panel.locator('.pitch-note')).toHaveText('A4');
+  await expect(panel).toContainText('In tune');
+  await expect(panel.getByText('Stop')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('home-' + width + '.png')});
+  await pitch(434);
+  await expect(panel).toContainText('A little low');
+  await pitch(446);
+  await expect(panel).toContainText('A little high');
+  await pitch(0);
+  await expect(panel).toContainText('Sing or play one note');
+  await panel.getByText('Stop').click();
+  await expect.poll(state).toBe('ended');
+  await panel.getByText('Close').click();
+  await addSong(page, 'Pitch practice', 'C   F');
+  await page.getByRole('button',{name:/Original.*C/}).click();
+  await page.locator('.transpose').getByText('+',{exact:true}).click();
+  await open.click();
+  await start.click();
+  await expect.poll(state).toBe('live');
+  await pitch(466.16);
+  await expect(panel.locator('.pitch-note')).toHaveText('Bb4');
+  await expect(panel).toContainText('In tune');
+  await page.screenshot({path:info.outputPath('reader-' + width + '.png')});
+  await panel.getByText('Close').click();
+  await expect.poll(state).toBe('ended');
+  await open.click();
+  await start.click();
+  await expect.poll(state).toBe('live');
+  await page.evaluate(() => {
+    Object.defineProperty(document,'hidden',{value:true, configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(state).toBe('ended');
+  await expect(start).toBeVisible();
+});
+
+test('Pitch permission denied and permission granted after dismissal', async ({page}) => {
+  await mockBackend(page);
+  await mockPitch(page);
+  await login(page);
+  await page.evaluate(() => {
+    const getStream = navigator.mediaDevices.getUserMedia;
+    navigator.mediaDevices.getUserMedia = async () => {
+      navigator.mediaDevices.getUserMedia = () => new Promise(resolve => {
+        (window as any).allow = () => resolve(getStream());
+      });
+      throw new DOMException('Denied', 'NotAllowedError');
+    };
+  });
+  await page.getByRole('button',{name:'Check my pitch'}).click();
+  const panel = page.getByRole('dialog');
+  await panel.getByText('Start listening').click();
+  await expect(panel.getByRole('alert')).toContainText('The microphone is blocked');
+  await panel.getByText('Start listening').click();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await page.evaluate(() => (window as any).allow());
+  await expect.poll(() => page.evaluate(() => (window as any).track?.readyState)).toBe('ended');
+});

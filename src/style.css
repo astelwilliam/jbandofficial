@@ -55,3 +55,27 @@
 .note-text strong {display:block; color:#efb6c3; font-size:13px; margin-bottom:4px}
 .player-notes + .sheet {margin-top:4px}
 .player-notes + .chord-hint {margin-top:0}
+
+.link.pitch-trigger {min-height:44px}
+.pitch-panel {
+  width:min(400px,94vw); max-height:95dvh; padding:12px 24px 16px;
+  border:1px solid #49353c; border-radius:22px; background:#171114; color:white; text-align:center;
+}
+.pitch-panel::backdrop {background:#000b}
+.pitch-panel .link {min-width:44px; min-height:44px}
+.pitch-note {font-size:76px; font-weight:700; line-height:1.4}
+.pitch-note small {font-size:.4em; color:#efb6c3}
+.pitch-scale {
+  position:relative; margin:14px 6px 0; height:6px; border-radius:4px;
+  background:linear-gradient(to right,#67535b 40%,#6bd9a0 40% 60%,#67535b 60%);
+}
+.pitch-scale i {position:absolute; top:-11px; width:3px; height:28px; margin-left:-1.5px; background:white; border-radius:3px}
+.pitch-labels {display:flex; justify-content:space-between; margin-top:10px; color:#baaeb2; font-size:12px}
+.pitch-panel .full {margin:0}
+.pitch-panel .hint {margin-bottom:0}
+@media (max-height:450px) {
+  .pitch-panel {padding-block:4px 10px}
+  .pitch-note {font-size:42px}
+  .pitch-panel p {margin:6px 0}
+  .pitch-panel .full {padding:8px}
+}

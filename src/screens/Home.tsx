@@ -1,3 +1,4 @@
+import {PitchPanel} from './PitchPanel';
 import {dt} from '../format';
 import type {Band} from '../useBand';
 
@@ -8,6 +9,7 @@ export function Home({band}: {band: Band}) {
     <div className="eyebrow">WELCOME BACK</div>
     <h1>Make a joyful<br/><em>noise.</em></h1>
     <p className="muted">Everything your band needs, in harmony.</p>
+    <PitchPanel readKey={band.readKey}/>
     <div className="section-head"><h2>Coming up</h2><button className="link" onClick={() => go('calendar')}>View calendar →</button></div>
     {upcoming.slice(0, 1).map(p => <button className="hero" key={p.id} onClick={() => openProgram(p.id)}>
       <span className="pill">NEXT PROGRAM</span>
