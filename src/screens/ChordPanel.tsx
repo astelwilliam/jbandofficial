@@ -68,7 +68,15 @@ export function ChordPanel({guide, dismiss}: {guide: ChordGuide; dismiss: () => 
       setFailed(true);
     }
   }
-  return <dialog className="chord-panel" ref={dialog} aria-labelledby="chord-name" onClose={dismiss}>
+  return <dialog className="chord-panel" ref={dialog} aria-labelledby="chord-name" onClose={dismiss}
+    onClick={event => {
+      const {target, currentTarget, clientX, clientY} = event;
+      if (target !== currentTarget) return;
+      const box = currentTarget.getBoundingClientRect();
+      if (clientX < box.left || clientX >= box.right || clientY < box.top || clientY >= box.bottom) {
+        currentTarget.close();
+      }
+    }}>
     <div className="heading">
       <div><h2 id="chord-name">{guide.name}</h2>{guide.notes.join(' · ')}</div>
       <button onClick={() => dialog.current?.close()}>Close</button>

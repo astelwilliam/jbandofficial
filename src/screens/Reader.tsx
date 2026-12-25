@@ -16,6 +16,14 @@ export function Reader({band}: {band: Band}) {
   const steps = version ? semitones(version.key, readKey) : 0;
   const preferFlat = usesFlats(readKey);
   const lines = version ? parsePaste(version.content).lines : [];
+  const sheet = lines.map(line => ({
+    ...line,
+    parts: line.kind === 'chords'
+      ? chordParts(renderTransposed(line.text, steps, preferFlat)).map(({text, chord}) =>
+          ({text, info: chord ? chordGuide(text) : null}))
+      : null,
+  }));
+  const hasGuide = sheet.some(line => line.parts?.some(part => part.info));
   return <div className="reader">
     <header>
       <button onClick={() => go(selected ? 'detail' : 'songs')} aria-label="Back">←</button>
@@ -35,11 +43,11 @@ export function Reader({band}: {band: Band}) {
       </div>
       {error && <p className="error">{error}</p>}
       {lines.some(l => l.kind === 'chords' && hasTranspositionCollision(l.text, steps, preferFlat)) && <p className="warning">Some transposed chords need extra spacing and may not align with lyrics. Review before performing.</p>}
+      {hasGuide && <p className="hint chord-hint">Tap a chord to see how to play it</p>}
       <div className="sheet" style={{fontSize: font}}>
-        {lines.map((l, i) => <div key={i} className={'line ' + l.kind}>{l.kind === 'chords' ? chordParts(renderTransposed(l.text, steps, preferFlat)).map(({text, chord}, j) => {
-          const info = chord && chordGuide(text);
-          return info ? <button className="chord-tap" key={j} onClick={() => showGuide(info)}>{text}</button> : text;
-        }) : l.text || '\u00a0'}</div>)}
+        {sheet.map((l, i) => <div key={i} className={'line ' + l.kind}>{l.parts ? l.parts.map(({text, info}, j) =>
+          info ? <button className="chord-tap" key={j} onClick={() => showGuide(info)}>{text}</button> : text
+        ) : l.text || '\u00a0'}</div>)}
       </div>
       {guide && <ChordPanel guide={guide} dismiss={() => showGuide(null)}/>}
       <div className="reader-nav">

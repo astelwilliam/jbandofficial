@@ -106,3 +106,27 @@ for (const width of [360, 390, 1280]) test('Tap a chord at ' + width, async ({pa
   await sheet.getByText('Eb/G', {exact:true}).click();
   await expect(panel.getByRole('heading')).toHaveText('Eb/G');
 });
+
+test('Landscape chord guide fits and closes only on an outside tap', async ({page}, info) => {
+  await page.setViewportSize({width:740, height:360});
+  await mockBackend(page);
+  await login(page);
+  await addSong(page, 'Landscape', 'G    Bm');
+  await page.getByRole('button', {name:/Original.*C/}).click();
+  await expect(page.getByText('Tap a chord to see how to play it')).toBeVisible();
+  const sheet = page.locator('.sheet');
+  expect(await sheet.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+  await sheet.getByText('Bm', {exact:true}).click();
+  const panel = page.getByRole('dialog');
+  for (const instrument of ['Guitar', 'Piano', 'Bass']) {
+    await panel.getByText(instrument, {exact:true}).click();
+    await expect(panel.getByText('Hear it')).toBeInViewport({ratio:1});
+    expect(await panel.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+    await page.screenshot({path:info.outputPath(instrument + '-landscape.png')});
+  }
+  const box = (await panel.boundingBox())!;
+  await page.mouse.click(box.x + 5, box.y + box.height / 2);
+  await expect(panel).toBeVisible();
+  await page.mouse.click(box.x - 5, box.y + box.height / 2);
+  await expect(panel).toHaveCount(0);
+});
