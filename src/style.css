@@ -11,3 +11,35 @@
 .saved-links b{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .saved-links span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#928b8e}
 .saved-links button{border:0;background:none;color:#aaa;font-size:20px;padding:0;width:44px}
+.sheet .chord-tap {
+  position:relative; padding:0; border:0; min-height:0; border-radius:3px;
+  font:inherit; color:inherit; background:none; vertical-align:baseline;
+}
+.sheet {padding-block:.2em .8em}
+.chord-hint {margin:18px 0 0}
+.chord-hint + .sheet {margin-top:4px}
+.chord-tap::after {content:""; position:absolute; inset:0 -.45ch -.8em}
+.sheet .chord-tap:hover {color:#ffb9c8}
+.chord-panel {
+  position:fixed; inset:auto 0 0; margin:0 auto; width:min(100%,480px); max-width:100%;
+  max-height:95dvh; padding:20px 20px calc(20px + env(safe-area-inset-bottom));
+  border:1px solid #48343b; border-radius:24px 24px 0 0;
+  background:linear-gradient(155deg,#30101b,#130f11 48%); color:#f3b7c7;
+}
+.chord-panel::backdrop {background:#0008}
+.chord-panel h2 {font-size:32px; color:white; overflow-wrap:anywhere}
+.chord-panel button {color:white}
+.instruments {display:flex; gap:4px; padding:4px; background:#0006; border-radius:15px; margin:18px 0}
+.instruments button {flex:1; border:none; background:none; padding:6px}
+.instruments button[aria-pressed=true] {background:#59303d}
+.diagram {text-align:center; color:#d4c6cb; font-size:14px; align-content:center; min-height:210px}
+.diagram svg {display:block; width:100%; height:180px; color:#ff99b2; fill:currentColor; text-anchor:middle; margin-bottom:10px}
+
+@media (max-height:500px) {
+  .chord-panel {padding-block:8px calc(8px + env(safe-area-inset-bottom))}
+  .chord-panel h2 {font-size:22px}
+  .instruments {margin:6px 0}
+  .diagram {min-height:0}
+  .diagram svg {height:clamp(80px, 95dvh - 222px, 160px); margin-bottom:2px}
+  .chord-panel .full {margin-top:6px; padding:8px}
+}

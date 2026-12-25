@@ -40,8 +40,6 @@ test('authenticated screens fit a small phone (mock)',async({page})=>{await page
 
 test('foreground refresh obtains a newer snapshot (mock)',async({page})=>{const {store,calls}=await mockBackend(page);await login(page);await addSong(page,'Before background','Em\nWords');store.songs[0].title='After background';const count=calls.filter(x=>x.name==='get_band_snapshot').length;await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'))});await expect(page.getByText('After background')).toBeVisible();expect(calls.filter(x=>x.name==='get_band_snapshot').length).toBeGreaterThan(count)});
 
-test('ambiguous lyric stays unchanged when transposing; explicit ChordPro chord transposes (mock)',async({page})=>{await mockBackend(page);await login(page);await addSong(page,'Ambiguous test','[G]Grace\nA\nഎന്റെ ഗാനം');await page.getByRole('button',{name:/Original · C/}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('G');await page.locator('.transpose').getByRole('button',{name:'+',exact:true}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('G#');await expect(page.locator('.line.lyrics').filter({hasText:'എന്റെ ഗാനം'})).toBeVisible()});
-
 for (const width of [360, 390, 1280]) test('reference links at ' + width, async ({page}, info) => {
   await page.setViewportSize({width, height: 900});
   const {store} = await mockBackend(page);
@@ -88,4 +86,118 @@ for (const width of [360, 390, 1280]) test('reference links at ' + width, async 
   await page.getByRole('button',{name:/Original/}).click();
   await expect(page.locator('.line.lyrics').first()).toBeVisible();
   await expect(links).toHaveCount(0);
+});
+
+test('ambiguous lyric stays unchanged when transposing; explicit ChordPro chord transposes (mock)',async({page})=>{await mockBackend(page);await login(page);await addSong(page,'Ambiguous test','[G]Grace\nA\nഎന്റെ ഗാനം');await page.getByRole('button',{name:/Original · C/}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('G');await page.locator('.transpose').getByRole('button',{name:'+',exact:true}).click();await expect(page.locator('.line.lyrics').filter({hasText:/^A$/})).toHaveText('A');await expect(page.locator('.line.chords').first()).toHaveText('Ab');await expect(page.locator('.line.lyrics').filter({hasText:'എന്റെ ഗാനം'})).toBeVisible()});
+
+for (const width of [360, 390, 1280]) test('Reader uses flats in F at ' + width, async ({page}) => {
+  await page.setViewportSize({width, height: 850});
+  const {store} = await mockBackend(page);
+  await login(page);
+  await page.locator('nav').getByRole('button', {name: /Songs/}).click();
+  await page.getByRole('button', {name: 'Add song'}).click();
+  await page.getByLabel('Song title').fill('Flat keys');
+  await page.getByLabel('Original key').selectOption('G');
+  await page.getByLabel('Version key').selectOption('G');
+  const original = '| G | C | D | Em |';
+  await page.getByLabel('Paste lyrics & chords').fill(original);
+  await page.getByRole('button', {name: /Format paste/}).click();
+  await page.getByRole('button', {name: 'Save song'}).click();
+  await page.getByRole('button', {name: /Original.*G/}).click();
+  const saved = structuredClone(store.song_versions);
+  const controls = page.locator('.transpose');
+  const down = controls.getByRole('button', {name: '\u2212'});
+  await down.click();
+  await down.click();
+  await expect(controls.locator('strong')).toHaveText('F');
+  await expect(page.locator('.line.chords')).toHaveText('| F | Bb | C | Dm |');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await controls.getByText('Reset').click();
+  await expect(page.locator('.line.chords')).toHaveText(original);
+  expect(store.song_versions).toEqual(saved);
+  expect(store.songs[0].original_key).toBe('G');
+});
+
+for (const width of [360, 390, 1280]) test('Tap a chord at ' + width, async ({page}, info) => {
+  await page.setViewportSize({width, height: 820});
+  await page.addInitScript(() => {
+    OscillatorNode.prototype.start = () => { document.body.dataset.played = 'yes'; };
+  });
+  await mockBackend(page);
+  await login(page);
+  const line = 'D/F#    Bm  x2';
+  await addSong(page, 'Practice', line + '\nThese are words');
+  await page.getByRole('button', {name: /Original.*C/}).click();
+  const sheet = page.locator('.sheet');
+  const panel = page.getByRole('dialog');
+  const snap = (name: string) => page.screenshot({path: info.outputPath(name + '-' + width + '.png')});
+  expect(await sheet.locator('.chords').textContent()).toBe(line);
+  await expect(sheet.getByRole('button')).toHaveText(['D/F#','Bm']);
+  await sheet.getByText('Bm', {exact:true}).click();
+  await expect(panel).toContainText('Barre at fret 2');
+  await snap('guitar');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await sheet.getByText('D/F#', {exact:true}).click();
+  await expect(panel.getByRole('heading')).toHaveText('D/F#');
+  await panel.getByText('Piano').click();
+  await expect(panel).toContainText('Middle C');
+  await snap('piano');
+  await panel.getByText('Bass').click();
+  await expect(panel).toContainText('F# · E string · Fret 2');
+  await snap('bass');
+  await expect(page.locator('body')).not.toHaveAttribute('data-played','yes');
+  await panel.getByText('Hear it').click();
+  await expect(page.locator('body')).toHaveAttribute('data-played','yes');
+  await panel.getByText('Close').click();
+  await page.locator('.transpose').getByText('+', {exact:true}).click();
+  await sheet.getByText('Eb/G', {exact:true}).click();
+  await expect(panel.getByRole('heading')).toHaveText('Eb/G');
+});
+
+test('Landscape chord guide fits and closes only on an outside tap', async ({page}, info) => {
+  await page.setViewportSize({width:740, height:360});
+  await mockBackend(page);
+  await login(page);
+  await addSong(page, 'Landscape', 'G    Bm');
+  await page.getByRole('button', {name:/Original.*C/}).click();
+  await expect(page.getByText('Tap a chord to see how to play it')).toBeVisible();
+  const sheet = page.locator('.sheet');
+  expect(await sheet.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+  await sheet.getByText('Bm', {exact:true}).click();
+  const panel = page.getByRole('dialog');
+  for (const instrument of ['Guitar', 'Piano', 'Bass']) {
+    await panel.getByText(instrument, {exact:true}).click();
+    await expect(panel.getByText('Hear it')).toBeInViewport({ratio:1});
+    expect(await panel.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+    await page.screenshot({path:info.outputPath(instrument + '-landscape.png')});
+  }
+  const box = (await panel.boundingBox())!;
+  await page.mouse.click(box.x + 5, box.y + box.height / 2);
+  await expect(panel).toBeVisible();
+  await page.mouse.click(box.x - 5, box.y + box.height / 2);
+  await expect(panel).toHaveCount(0);
+});
+
+test.describe('Stacked chord rows', () => {
+  test.use({hasTouch:true, viewport:{width:360, height:740}});
+
+  test('touching near the bottom opens the chord in that row', async ({page}) => {
+    await mockBackend(page);
+    await login(page);
+    await addSong(page, 'Stacked', 'G    D\nC    F\nA    E');
+    await page.getByRole('button', {name:/Original.*C/}).click();
+    const rows = page.locator('.sheet .chords');
+    await expect(rows).toHaveCount(3);
+    for (const [i, name] of ['G', 'C', 'A'].entries()) {
+      const row = rows.nth(i);
+      const box = (await row.boundingBox())!;
+      const chord = (await row.getByText(name, {exact:true}).boundingBox())!;
+      await page.touchscreen.tap(chord.x + chord.width / 2, box.y + box.height * 0.9);
+      const panel = page.getByRole('dialog');
+      await expect(panel.getByRole('heading')).toHaveText(name);
+      await panel.getByText('Close').tap();
+      await expect(panel).toHaveCount(0);
+    }
+  });
 });
