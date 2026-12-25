@@ -55,9 +55,9 @@ function Bass({note, string, fret}: ChordGuide['bass']) {
   </>;
 }
 
-export function ChordPanel({guide, dismiss}: {guide: ChordGuide; dismiss: () => void}) {
+export function ChordPanel({guide, initialInstrument, dismiss}: {guide: ChordGuide; initialInstrument: Instrument; dismiss: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [instrument, select] = useState<Instrument>('guitar');
+  const [instrument, select] = useState<Instrument>(initialInstrument);
   const [failed, setFailed] = useState(false);
   useEffect(() => { dialog.current?.showModal(); }, []);
   function hear() {

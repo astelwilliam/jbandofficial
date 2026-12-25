@@ -2,7 +2,7 @@ import {test,expect,Page} from '@playwright/test';
 
 type Row = Record<string,any>;
 async function mockBackend(page:Page, opts:{authorized?:boolean;loginError?:boolean;failLoad?:boolean}={}){
- const store:Record<string,Row[]>={songs:[],song_versions:[],programs:[],program_songs:[]}; let next=1; const calls:Row[]=[];
+ const store:Record<string,Row[]>={songs:[],song_versions:[],programs:[],program_songs:[],song_notes:[]}; let next=1; const calls:Row[]=[];
  await page.route('https://example.supabase.co/**',async route=>{
   const req=route.request(),url=new URL(req.url());const path=url.pathname; const json=(data:any,status=200)=>route.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(data)});
   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'}});
@@ -10,6 +10,14 @@ async function mockBackend(page:Page, opts:{authorized?:boolean;loginError?:bool
   if(path.endsWith('/logout'))return json({});
   if(path.endsWith('/user'))return json({id:'test-user',aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}});
   if(path.includes('/rpc/')){const name=path.split('/').pop()!,p=req.postDataJSON();calls.push({name,p});if(name==='is_band_member')return json(opts.authorized!==false);if(name==='get_band_snapshot'){if(opts.failLoad)return json({message:'Database unavailable'},400);return json(store)}
+   if(name==='save_song_notes'){
+     const row = store.song_notes.find(n => n.song_id === p.p_song_id && n.instrument === p.p_instrument);
+     if ((row?.revision ?? 0) !== p.p_revision) return json({message:'CONFLICT: notes changed'},409);
+     const update = {song_id:p.p_song_id, instrument:p.p_instrument, notes:p.p_notes, revision:p.p_revision+1};
+     if (row) Object.assign(row,update);
+     else store.song_notes.push(update);
+     return json(null);
+   }
    if(name==='save_song'){let s=store.songs.find(x=>x.id===p.p_id);if(s&&s.revision!==p.p_revision)return json({message:'CONFLICT: song changed'},409);if(!s){s={id:'s'+next++,revision:0};store.songs.push(s)} Object.assign(s,{title:p.p_title,artist:p.p_artist,original_key:p.p_original_key,tempo:p.p_tempo,links:p.p_links ?? s.links ?? [],revision:s.revision+1});let v=store.song_versions.find(x=>x.id===p.p_version_id);if(!v){v={id:'v'+next++,song_id:s.id,revision:0};store.song_versions.push(v)}Object.assign(v,{name:p.p_version_name,key:p.p_version_key,content:p.p_content,raw_import:p.p_raw_import,revision:v.revision+1});return json(s.id)}
    if(name==='save_program'){let x=store.programs.find(y=>y.id===p.p_id);if(x&&x.revision!==p.p_revision)return json({message:'CONFLICT: program changed'},409);if(!x){x={id:'p'+next++,revision:0};store.programs.push(x)}Object.assign(x,{title:p.p_title,starts_at:p.p_starts_at,location:p.p_location,notes:p.p_notes,revision:x.revision+1});store.program_songs=store.program_songs.filter(y=>y.program_id!==x!.id);p.p_songs.forEach((y:Row,i:number)=>store.program_songs.push({...y,id:'i'+next++,program_id:x!.id,position:i}));return json(x.id)}
    if(name==='delete_band_item'){const a=store[p.p_table],idx=a.findIndex(x=>x.id===p.p_id&&x.revision===p.p_revision);if(idx<0)return json(false);a.splice(idx,1);if(p.p_table==='songs')store.song_versions=store.song_versions.filter(x=>x.song_id!==p.p_id);if(p.p_table==='programs')store.program_songs=store.program_songs.filter(x=>x.program_id!==p.p_id);return json(true)}
@@ -200,4 +208,94 @@ test.describe('Stacked chord rows', () => {
       await expect(panel).toHaveCount(0);
     }
   });
+});
+
+for (const width of [360, 390, 1280]) test('Instrument profiles at ' + width, async ({page}, info) => {
+  await page.setViewportSize({width, height:850});
+  const {store} = await mockBackend(page);
+  await login(page);
+  await addSong(page, 'Morning Light', 'G    C\nMorning light');
+  const button = (name: string) => page.getByRole('button', {name, exact:true});
+  async function shot(name: string) {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({path:info.outputPath(name + '-' + width + '.png'), fullPage:true});
+  }
+  for (const name of ['Vocal','Drums','Guitar','Piano','Bass','Vocal','Show everything']) {
+    await button('Settings').click();
+    await button(name).click();
+    if (name === 'Piano') {
+      await page.reload();
+      await button('Settings').click();
+      await shot('settings');
+    }
+    await expect(button(name)).toHaveAttribute('aria-pressed','true');
+    await page.locator('nav').getByRole('button',{name:/Songs/}).click();
+    await page.getByRole('button',{name:/Original.*C/}).click();
+    const chords = name !== 'Vocal' && name !== 'Drums';
+    await expect(page.locator('.sheet .chords')).toHaveCount(chords ? 1 : 0);
+    await expect(page.locator('.chord-hint')).toHaveCount(chords ? 1 : 0);
+    await expect(page.locator('.lyrics')).toHaveText('Morning light');
+    if (name === 'Show everything') {
+      await expect(page.locator('.player-notes')).toHaveCount(0);
+      break;
+    }
+    if (chords) {
+      await page.locator('.sheet button').first().click();
+      await expect(button(name)).toHaveAttribute('aria-pressed','true');
+      await button('Close').click();
+    }
+    if (store.song_notes.length < 5) {
+      await expect(page.locator('.note-text')).toHaveCount(0);
+      await button('Add notes').click();
+      const input = page.getByLabel(name + ' notes');
+      await expect(input).toHaveAttribute('maxlength','5000');
+      await input.fill(name === 'Vocal' ? 'Join on the second verse' : 'Count in four for ' + name);
+      if (name === 'Piano') await shot('editing');
+      await button('Save notes').click();
+      await expect(button('Edit notes')).toBeVisible();
+      if (name === 'Piano') await shot('piano');
+    }
+    if (name === 'Vocal') {
+      await expect(page.locator('.note-text')).toContainText('Join on the second verse');
+      await shot('vocal');
+    }
+    await button('Back').click();
+  }
+  expect(store.song_notes.map(n => n.instrument)).toEqual(['vocal','drums','guitar','piano','bass']);
+});
+
+test('Notes survive a revision clash and a cancelled song change', async ({page}) => {
+  const {store} = await mockBackend(page);
+  await login(page);
+  await page.getByRole('button',{name:'Settings'}).click();
+  await page.getByRole('button',{name:'Bass', exact:true}).click();
+  await addSong(page, 'First song', 'G   C\nFirst');
+  await addSong(page, 'Second song', 'A   D\nSecond');
+  await page.locator('nav').getByRole('button',{name:/Programs/}).click();
+  await page.getByRole('button',{name:'Add program'}).click();
+  await page.getByLabel('Program name').fill('Practice');
+  await page.getByLabel('Date & time (India)').fill('2026-12-05T18:00');
+  for (const v of store.song_versions) await page.getByLabel('Add song').selectOption(v.id);
+  await page.getByRole('button',{name:'Save program'}).click();
+  await page.getByText('Practice',{exact:true}).first().click();
+  await page.getByRole('button',{name:/Start reading/}).click();
+  await page.getByText('Add notes').click();
+  const input = page.getByLabel('Bass notes');
+  await input.fill('Quiet intro');
+  await page.getByText('Save notes').click();
+  await page.getByText('Edit notes').click();
+  store.song_notes[0].revision++;
+  await input.fill('New intro');
+  await page.getByText('Save notes').click();
+  await expect(page.locator('.error')).toContainText('CONFLICT');
+  await expect(input).toHaveValue('New intro');
+  const next = page.getByRole('button',{name:/Next/});
+  page.once('dialog', d => d.dismiss());
+  await next.click();
+  await expect(input).toHaveValue('New intro');
+  page.once('dialog', d => d.accept());
+  await next.click();
+  await expect(page.locator('.reader h1')).toHaveText('Second song');
+  await expect(page.getByText('Add notes')).toBeVisible();
+  expect(store.song_notes[0].notes).toBe('Quiet intro');
 });

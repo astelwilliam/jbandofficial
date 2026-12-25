@@ -43,3 +43,15 @@
   .diagram svg {height:clamp(80px, 95dvh - 222px, 160px); margin-bottom:2px}
   .chord-panel .full {margin-top:6px; padding:8px}
 }
+
+.profile-choice {margin:28px 0 20px}
+.profile-choice > div {display:flex; flex-wrap:wrap; gap:6px}
+.profile-choice button {font-size:14px; padding:8px 13px; background:none; border-radius:22px}
+.profile-choice button[aria-pressed=true] {background:#521325; border-color:#eea0b1}
+.player-notes {margin-top:10px}
+.player-notes .link {min-height:44px; margin-right:20px}
+.player-notes textarea {font-family:inherit; font-size:16px; line-height:1.5}
+.note-text {border-left:2px solid #ce8093; padding:2px 12px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5}
+.note-text strong {display:block; color:#efb6c3; font-size:13px; margin-bottom:4px}
+.player-notes + .sheet {margin-top:4px}
+.player-notes + .chord-hint {margin-top:0}
