@@ -69,3 +69,40 @@ for (const width of [360, 390, 1280]) test('Reader uses flats in F at ' + width,
   expect(store.song_versions).toEqual(saved);
   expect(store.songs[0].original_key).toBe('G');
 });
+
+for (const width of [360, 390, 1280]) test('Tap a chord at ' + width, async ({page}, info) => {
+  await page.setViewportSize({width, height: 820});
+  await page.addInitScript(() => {
+    OscillatorNode.prototype.start = () => { document.body.dataset.played = 'yes'; };
+  });
+  await mockBackend(page);
+  await login(page);
+  const line = 'D/F#    Bm  x2';
+  await addSong(page, 'Practice', line + '\nThese are words');
+  await page.getByRole('button', {name: /Original.*C/}).click();
+  const sheet = page.locator('.sheet');
+  const panel = page.getByRole('dialog');
+  const snap = (name: string) => page.screenshot({path: info.outputPath(name + '-' + width + '.png')});
+  expect(await sheet.locator('.chords').textContent()).toBe(line);
+  await expect(sheet.getByRole('button')).toHaveText(['D/F#','Bm']);
+  await sheet.getByText('Bm', {exact:true}).click();
+  await expect(panel).toContainText('Barre at fret 2');
+  await snap('guitar');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await sheet.getByText('D/F#', {exact:true}).click();
+  await expect(panel.getByRole('heading')).toHaveText('D/F#');
+  await panel.getByText('Piano').click();
+  await expect(panel).toContainText('Middle C');
+  await snap('piano');
+  await panel.getByText('Bass').click();
+  await expect(panel).toContainText('F# · E string · Fret 2');
+  await snap('bass');
+  await expect(page.locator('body')).not.toHaveAttribute('data-played','yes');
+  await panel.getByText('Hear it').click();
+  await expect(page.locator('body')).toHaveAttribute('data-played','yes');
+  await panel.getByText('Close').click();
+  await page.locator('.transpose').getByText('+', {exact:true}).click();
+  await sheet.getByText('Eb/G', {exact:true}).click();
+  await expect(panel.getByRole('heading')).toHaveText('Eb/G');
+});

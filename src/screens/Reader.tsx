@@ -1,8 +1,12 @@
-import {hasTranspositionCollision, parsePaste, renderTransposed, semitones, transposeKey, usesFlats} from '../music';
+import {useState} from 'react';
+import {chordGuide, type ChordGuide} from '../chords';
+import {ChordPanel} from './ChordPanel';
+import {chordParts, hasTranspositionCollision, parsePaste, renderTransposed, semitones, transposeKey, usesFlats} from '../music';
 import type {Band} from '../useBand';
 
 export function Reader({band}: {band: Band}) {
   const {songs, versions, readIds, readIndex, readKey, setReadKey, moveRead, font, smallerText, largerText, selected, go, error, setError} = band;
+  const [guide, showGuide] = useState<ChordGuide | null>(null);
   const version = versions.find(v => v.id === readIds[readIndex]?.version);
   const song = songs.find(s => s.id === version?.song_id);
   const toggleFullscreen = () => {
@@ -32,8 +36,12 @@ export function Reader({band}: {band: Band}) {
       {error && <p className="error">{error}</p>}
       {lines.some(l => l.kind === 'chords' && hasTranspositionCollision(l.text, steps, preferFlat)) && <p className="warning">Some transposed chords need extra spacing and may not align with lyrics. Review before performing.</p>}
       <div className="sheet" style={{fontSize: font}}>
-        {lines.map((l, i) => <div key={i} className={'line ' + l.kind}>{l.kind === 'chords' ? renderTransposed(l.text, steps, preferFlat) : l.text || '\u00a0'}</div>)}
+        {lines.map((l, i) => <div key={i} className={'line ' + l.kind}>{l.kind === 'chords' ? chordParts(renderTransposed(l.text, steps, preferFlat)).map(({text, chord}, j) => {
+          const info = chord && chordGuide(text);
+          return info ? <button className="chord-tap" key={j} onClick={() => showGuide(info)}>{text}</button> : text;
+        }) : l.text || '\u00a0'}</div>)}
       </div>
+      {guide && <ChordPanel guide={guide} dismiss={() => showGuide(null)}/>}
       <div className="reader-nav">
         <button disabled={readIndex === 0} onClick={() => moveRead(-1)}>← Previous</button>
         <span>{readIndex + 1} / {readIds.length}</span>
