@@ -64,6 +64,7 @@ export function Reader({band}: {band: Band}) {
       </div>}
       {hasGuide && <p className="hint chord-hint">Tap a chord to see how to play it</p>}
       <div className="sheet" style={{fontSize: font}}>
+        {!sheet.some(line => line.text.trim()) && <p className="hint">No words in this song yet</p>}
         {sheet.map((l, i) => <div key={i} className={'line ' + l.kind}>{l.parts ? l.parts.map(({text, info}, j) =>
           info ? <button className="chord-tap" key={j} onClick={() => showGuide(info)}>{text}</button> : text
         ) : l.text || '\u00a0'}</div>)}

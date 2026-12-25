@@ -79,3 +79,13 @@
   .pitch-panel p {margin:6px 0}
   .pitch-panel .full {padding:8px}
 }
+
+.song-drop input {display:none}
+.song-fields {min-width:0; margin:0; border:0; padding:0}
+.song-drop {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:4px; min-height:100px; border:1px dashed #ffffff45; border-radius:14px;
+  font-size:14px; color:#e2d9dd; text-align:center;
+}
+.song-drop .link {min-height:44px; padding:0 12px; font-weight:600}
+.song-drop progress {width:75%; height:44px; accent-color:#ef9fb3}

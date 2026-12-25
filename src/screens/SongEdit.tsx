@@ -1,4 +1,5 @@
-import {useState, useRef} from 'react';
+import {readSongFile} from '../importFile';
+import {useState, useRef, useEffect} from 'react';
 import {cleanLink, MAX_LINKS, linkName} from '../links';
 import {keyOpts} from '../format';
 import {parsePaste, serializeParsed} from '../music';
@@ -9,6 +10,51 @@ export function SongEdit({band}: {band: Band}) {
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const pending = useRef<File | null>(null);
+  const [reading, setReading] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [notice, setNotice] = useState('');
+  const [fileError, setFileError] = useState('');
+
+  useEffect(() => {
+    function protectForm(event: DragEvent) {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+    }
+    window.addEventListener('dragover', protectForm);
+    window.addEventListener('drop', protectForm);
+    return () => {
+      pending.current = null;
+      window.removeEventListener('dragover', protectForm);
+      window.removeEventListener('drop', protectForm);
+    };
+  }, []);
+
+  async function importFile(file?: File) {
+    if (!file || pending.current || busy) return;
+    if ((edit.title || edit.content || edit.raw_import || edit.artist || edit.tempo || edit.original_key !== 'C' || edit.versionKey !== 'C') &&
+        !confirm('Replace the current song details and content with this file?')) return;
+    pending.current = file;
+    setReading(true);
+    setProgress(file.type.startsWith('audio/') ? 0 : null);
+    setFileError('');
+    try {
+      const {notice, ...song} = await readSongFile(file, part => {
+        if (pending.current === file) setProgress(part);
+      });
+      if (pending.current !== file) return;
+      changeEdit(song);
+      setNotice(notice);
+    } catch (e) {
+      if (pending.current === file) setFileError(e instanceof Error ? e.message : 'Could not read this file.');
+    } finally {
+      if (pending.current === file) {
+        pending.current = null;
+        setReading(false);
+      }
+    }
+  }
+
   function warn(message: string) {
     setError(message);
     input.current?.focus();
@@ -33,9 +79,33 @@ export function SongEdit({band}: {band: Band}) {
     <div className="eyebrow">SONG LIBRARY</div>
     <h1>{edit.id ? 'Edit song' : 'Add a song'}<span>.</span></h1>
     <p className="muted">Paste your lyrics and chords, then review the preview.</p>
+    {!edit.id && <>
+      <div className="song-drop" onDragOver={e => e.preventDefault()} onDrop={e => {
+        e.preventDefault();
+        importFile(e.dataTransfer.files[0]);
+      }}>
+        <input hidden type="file" ref={picker} disabled={reading || busy} onChange={e => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          importFile(file);
+        }}/>
+        {reading ? <>
+          <span role="status">{progress === null ? 'Reading file\u2026' : 'Listening\u2026'}</span>
+          <progress aria-label="File progress" max={1} value={progress ?? undefined}/>
+        </> : <>
+          <span>Drop a chord sheet or MP3 here</span>
+          <button className="link" disabled={busy} onClick={() => picker.current?.click()}>Choose a file</button>
+        </>}
+      </div>
+      <p className="hint">The file stays on this device. Only the song you save is shared.</p>
+      {fileError && <p className="warning" role="alert">{fileError}</p>}
+      {notice && <p className="warning" role="status">{notice}</p>}
+    </>}
     <form onSubmit={e => { e.preventDefault();
+      if (reading) return;
       if (draft.trim()) return warn('Add the link or clear the box before saving.');
       saveSong(); }}>
+      <fieldset className="song-fields" disabled={reading}>
       <label>Song title<input required maxLength={200} value={edit.title} onChange={e => changeEdit({title: e.target.value})}/></label>
       <label>Artist<input maxLength={200} value={edit.artist} onChange={e => changeEdit({artist: e.target.value})}/></label>
       <div className="two">
@@ -77,6 +147,7 @@ export function SongEdit({band}: {band: Band}) {
       {parsed.warnings.map(w => <p className="warning" key={w}>{w}</p>)}
       <div className="preview">{parsed.lines.map((l, i) => <div className={'line ' + l.kind} key={i}>{l.text || '\u00a0'}</div>)}</div>
       <button className="primary full" disabled={busy}>Save song</button>
+      </fieldset>
     </form>
     {edit.versionId && <button className="dangerlink" onClick={() => del('song_versions', edit.versionId, edit.versionRevision, 'this version')}>Delete this version</button>}
   </>;

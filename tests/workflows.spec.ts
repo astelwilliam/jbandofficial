@@ -388,3 +388,120 @@ test('Pitch permission denied and permission granted after dismissal', async ({p
   await page.evaluate(() => (window as any).allow());
   await expect.poll(() => page.evaluate(() => (window as any).track?.readyState)).toBe('ended');
 });
+
+async function newSong(page: Page) {
+  await page.locator('nav').getByRole('button',{name:/Songs/}).click();
+  await page.getByRole('button',{name:'Add song'}).click();
+}
+
+async function dropSheet(page: Page, target: string) {
+  return page.locator(target).evaluate(el => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['{key: F}\nF    C\nPractice'], 'First_light.txt'));
+    return el.dispatchEvent(new DragEvent('drop',{dataTransfer, bubbles:true, cancelable:true}));
+  });
+}
+
+for (const width of [360,390,1280]) test('File drop at ' + width, async ({page}, info) => {
+  await page.setViewportSize({width,height:850});
+  const {store} = await mockBackend(page);
+  await login(page);
+  await newSong(page);
+  const title = page.getByLabel('Song title');
+  const picker = page.locator('input[type=file]');
+  await expect(picker).not.toHaveAttribute('accept',/.*/);
+  const choose = page.waitForEvent('filechooser');
+  await page.getByText('Choose a file').click();
+  await (await choose).setFiles({name:'sheet.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF')});
+  await expect(page.getByRole('alert')).toContainText('PDFs and pictures');
+  await title.fill('Keep me');
+  expect(await dropSheet(page,'h1')).toBe(false);
+  await expect(title).toHaveValue('Keep me');
+  page.once('dialog',d => d.dismiss());
+  await dropSheet(page,'.song-drop');
+  await expect(title).toHaveValue('Keep me');
+  page.once('dialog',d => d.accept());
+  await dropSheet(page,'.song-drop');
+  await expect(title).toHaveValue('First light');
+  await expect(page.getByLabel('Original key')).toHaveValue('F');
+  await expect(page.getByLabel('Editable content')).toHaveValue('F    C\nPractice');
+  await expect(page.getByText('Check the chords before you save.')).toBeVisible();
+  expect(store.songs).toHaveLength(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath('sheet-' + width + '.png')});
+  await page.getByText('Save song').click();
+  await page.getByRole('button',{name:'Edit First light'}).click();
+  await expect(picker).toHaveCount(0);
+});
+
+// Mono PCM fixture with a repeated triad and a clear attack on every beat.
+function practiceWav() {
+  const rate = 11025, beat = Math.round(rate * .6), samples = beat * 40;
+  const wav = Buffer.alloc(44 + samples * 2);
+  wav.write('RIFF');
+  wav.writeUInt32LE(wav.length-8,4);
+  wav.write('WAVEfmt ',8);
+  wav.writeUInt32LE(16,16);
+  wav.writeUInt16LE(1,20);
+  wav.writeUInt16LE(1,22);
+  wav.writeUInt32LE(rate,24);
+  wav.writeUInt32LE(rate*2,28);
+  wav.writeUInt16LE(2,32);
+  wav.writeUInt16LE(16,34);
+  wav.write('data',36);
+  wav.writeUInt32LE(samples*2,40);
+  for (let i=0; i<beat; i++) {
+    const t=i/rate;
+    let value=0;
+    for (const hz of [65.41,130.81,164.81,196]) {
+      for (let n=1;n<=4;n++) value+=Math.sin(2*Math.PI*hz*n*t)/n;
+    }
+    for (let at=i;at<samples;at+=beat) wav.writeInt16LE(Math.round(value*2600*Math.exp(-3*t)),44+2*at);
+  }
+  return {name:'Practice_take.wav',mimeType:'audio/wav',buffer:wav};
+}
+
+test('Recording produces a draft and Vocal gets an empty lyrics message', async ({page}, info) => {
+  await page.setViewportSize({width:390,height:844});
+  const {store} = await mockBackend(page);
+  await login(page);
+  await page.getByRole('button',{name:'Settings'}).click();
+  await page.getByRole('button',{name:'Vocal',exact:true}).click();
+  await newSong(page);
+  const title = page.getByLabel('Song title');
+  await page.locator('input[type=file]').setInputFiles(practiceWav());
+  await expect(title).toHaveValue('Practice take');
+  await expect(page.getByText(/first draft made by listening/)).toBeVisible();
+  await expect(page.getByLabel('Editable content')).toHaveValue(/\| C \|/);
+  expect(store.songs).toHaveLength(0);
+  await page.screenshot({path:info.outputPath('recording.png')});
+  await page.getByText('Save song').click();
+  await page.getByRole('button',{name:/Original.*C/}).click();
+  await expect(page.getByText('No words in this song yet')).toBeVisible();
+  await expect(page.locator('.chord-tap')).toHaveCount(0);
+});
+
+for (const audio of [false,true]) test('Pending import on navigation ' + (audio ? 'audio' : 'text'), async ({page}, info) => {
+  await mockBackend(page);
+  await login(page);
+  await newSong(page);
+  const before = await page.getByLabel('Song title').boundingBox();
+  await page.evaluate(() => {
+    File.prototype.arrayBuffer = () => new Promise(resolve => {
+      (window as any).finishRead = () => resolve(new TextEncoder().encode('G   C').buffer);
+    });
+  });
+  await page.locator('input[type=file]').setInputFiles({name:audio ? 'Pending.wav' : 'Pending.txt',mimeType:audio ? 'audio/wav' : 'text/plain',buffer:Buffer.from('G   C')});
+  await expect(page.getByRole('progressbar')).toBeVisible();
+  await expect(page.getByText(audio ? /Listening/ : /Reading file/)).toBeVisible();
+  expect(await page.getByLabel('Song title').boundingBox()).toEqual(before);
+  if (audio) await page.screenshot({path:info.outputPath('listening.png')});
+  await expect(page.getByLabel('Song title')).toBeDisabled();
+  const original = await page.evaluateHandle(() => (window as any).finishRead);
+  await dropSheet(page,'.song-drop');
+  expect(await page.evaluate(fn => fn === (window as any).finishRead,original)).toBe(true);
+  await page.getByText(/Back to songs/).click();
+  await newSong(page);
+  await page.evaluate(() => (window as any).finishRead());
+  await expect(page.getByLabel('Song title')).toHaveValue('');
+});
