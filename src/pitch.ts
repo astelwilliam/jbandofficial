@@ -23,8 +23,8 @@ export function noteAt(hz: number, preferFlat = false): HeardNote {
  * a whole chord gives null or a note far below it.
  * This is the YIN method: slide the sound along itself and find the shortest shift where it matches.
  */
-export function findPitch(sound: Float32Array, sampleRate: number): number | null {
-  const longest = Math.min(Math.floor(sampleRate / LOWEST), Math.floor(sound.length / 2));
+export function findPitch(sound: Float32Array, sampleRate: number, lowest = LOWEST): number | null {
+  const longest = Math.min(Math.floor(sampleRate / lowest), Math.floor(sound.length / 2));
   const shortest = Math.floor(sampleRate / HIGHEST), size = sound.length - longest;
   let energy = 0;
   for (const value of sound) energy += value * value;
@@ -64,9 +64,9 @@ export function steadyPitch() {
 
 /**
  * Listens to the microphone and reports the pitch about 15 times a second, or null when no clear note is heard.
- * Call it from a tap. The sound stays on the phone: nothing is recorded or sent. Call the returned function to stop.
+ * lowest is the lowest pitch to listen for, in hertz. Call it from a tap. The sound stays on the phone: nothing is recorded or sent. Call the returned function to stop.
  */
-export async function listen(onPitch: (hz: number | null) => void): Promise<() => void> {
+export async function listen(onPitch: (hz: number | null) => void, lowest = LOWEST): Promise<() => void> {
   if (!navigator.mediaDevices?.getUserMedia) throw Error('This browser cannot use the microphone.');
   // Phones clean up speech by default, which bends or mutes long notes.
   const audio = {echoCancellation: false, noiseSuppression: false, autoGainControl: false};
@@ -90,7 +90,7 @@ export async function listen(onPitch: (hz: number | null) => void): Promise<() =
   const sound = new Float32Array(analyser.fftSize), steady = steadyPitch();
   const timer = setInterval(() => {
     analyser.getFloatTimeDomainData(sound);
-    onPitch(steady(findPitch(sound, context.sampleRate)));
+    onPitch(steady(findPitch(sound, context.sampleRate, lowest)));
   }, 66);
   return () => {
     clearInterval(timer);
