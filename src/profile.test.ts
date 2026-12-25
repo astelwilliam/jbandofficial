@@ -13,6 +13,9 @@ describe('instrument profiles', () => {
   it('hides chord lines from singers and drummers, and keeps words, sections and gaps', () => {
     for (const p of ['vocal', 'drums'] as const) expect(text(p)).toEqual(['[Verse 1]', 'Morning light', '', '[Chorus]', 'എന്റെ ഗാനം']);
   });
+  it.each([['Intro: G C D Em', 'Intro'], ['Verse 1: G  D/F#', 'Verse 1'], ['[Chorus] | G | C |', '[Chorus]'], ['Pre-Chorus - Am F x2', 'Pre-Chorus']])('leaves only the section name of "%s"', (line, name) => {
+    for (const p of ['vocal', 'drums'] as const) expect(linesFor(parsePaste(line).lines, p)).toEqual([{kind: 'section', text: name}]);
+  });
   it('shows the whole song to everyone else, and when nothing is chosen', () => {
     for (const p of ['guitar', 'piano', 'bass', null] as const) expect(linesFor(song, p)).toEqual(song);
   });
