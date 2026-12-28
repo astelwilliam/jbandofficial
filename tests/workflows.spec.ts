@@ -930,3 +930,89 @@ for (const [width, height] of [[320,568],[360,740],[390,844],[740,360],[844,390]
   await buttons.nth(2).click(); await panel.getByText('Piano', {exact:true}).click();
   await expect(buttons.first()).toHaveAttribute('aria-pressed', 'true');
 });
+
+type TunerWindow = Window & {tone: OscillatorNode; sounds: number[]};
+
+async function listenForChimes(page: Page) {
+  await mockBackend(page);
+  await mockPitch(page);
+  await page.addInitScript(() => {
+    const test = window as unknown as TunerWindow;
+    test.sounds = [];
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (when) {
+      start.call(this, when);
+      if (this === test.tone) return;
+      test.sounds.push(this.frequency.value);
+      // Start feedback with the first chime, independent of Playwright polling delays.
+      if (test.sounds.length === 1) {
+        const frequency = test.tone.frequency;
+        const now = test.tone.context.currentTime;
+        const original = frequency.value;
+        frequency.setValueAtTime(this.frequency.value, now);
+        frequency.setValueAtTime(original, now + 0.39);
+      }
+    };
+  });
+  await login(page);
+  return () => page.evaluate(() => (window as unknown as TunerWindow).sounds);
+}
+
+for (const [width, height] of [[320,568],[360,740],[390,844],[568,320],[1280,800]]) {
+  test('green tuner and chime at ' + width, async ({page}) => {
+    await page.setViewportSize({width, height});
+    const sounds = await listenForChimes(page);
+    const chime = [1319, 1976];
+    await page.getByRole('button', {name:'Tuner'}).click();
+    const panel = page.getByRole('dialog', {name:'Tuner'});
+    const status = panel.getByRole('status');
+    const tone = (hz: number) => page.evaluate(h => {
+      const frequency = (window as unknown as TunerWindow).tone.frequency;
+      frequency.cancelScheduledValues(0);
+      frequency.value = h;
+    }, hz);
+    await panel.getByText('Start listening').click();
+    await tone(105);
+    await expect(status).toHaveText('Too low, tighten');
+    await expect(panel).not.toHaveClass(/in-tune/);
+    expect(await sounds()).toEqual([]);
+    await tone(110);
+    await expect(status).toHaveText('In tune');
+    await expect(panel).toHaveCSS('background-color', 'rgb(13, 59, 39)');
+    await expect.poll(sounds, {intervals:[25]}).toEqual(chime);
+
+    const seen = await panel.evaluate(async el => {
+      const readings = new Set<string>();
+      const end = performance.now() + 1800;
+      while (performance.now() < end) {
+        readings.add(el.querySelector('.pitch-note')!.textContent + '/' + el.classList.contains('in-tune'));
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return [...readings];
+    });
+    expect(seen).toEqual(['A2/true']);
+    expect(await sounds()).toEqual(chime);
+    expect(await panel.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
+    await tone(146.83);
+    await expect(panel.locator('.pitch-note')).toHaveText('D3');
+    await expect.poll(sounds).toEqual([...chime, ...chime]);
+    await tone(150);
+    await expect(status).toHaveText('Too high, loosen');
+    await expect(panel).not.toHaveClass(/in-tune/);
+    await tone(146.83);
+    await expect.poll(sounds).toEqual([...chime, ...chime, ...chime]);
+    await panel.getByText('Stop').click();
+    await expect(panel).not.toHaveClass(/in-tune/);
+  });
+}
+
+test('Check my pitch stays quiet and keeps its usual colour', async ({page}) => {
+  const sounds = await listenForChimes(page);
+  await page.getByRole('button', {name:'Check my pitch'}).first().click();
+  const panel = page.getByRole('dialog');
+  await panel.getByText('Start listening').click();
+  await expect(panel).toContainText('In tune');
+  await page.waitForTimeout(1200);
+  expect(await sounds()).toEqual([]);
+  await expect(panel).not.toHaveClass(/in-tune/);
+});

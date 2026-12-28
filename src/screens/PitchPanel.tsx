@@ -1,4 +1,5 @@
-import {TUNINGS, lowestFor, readTuner, stringName} from '../tuner';
+import {CHIME_HOLD, chime, readyChime} from '../sound';
+import {TUNINGS, inTuneSignal, lowestFor, readTuner, stringName} from '../tuner';
 import {useId, useCallback, useEffect, useRef, useState} from 'react';
 import {usesFlats} from '../music';
 import {listen, noteAt} from '../pitch';
@@ -26,6 +27,19 @@ export function PitchPanel({readKey, tuner}: Props) {
   const messages = !tuner ? feedback : strings.length ? stringFeedback : otherFeedback;
   const prompt = !tuner ? 'Sing or play one note' : strings.length ? 'Play one string' : 'Play one note';
 
+  const signal = useRef(inTuneSignal());
+  const holdUntil = useRef(0);
+  const heard = useRef<(value: number | null) => void>(() => {});
+  heard.current = value => {
+    // The microphone hears the chime too, so keep the last reading until it is over.
+    if (performance.now() < holdUntil.current) return;
+    setHz(value);
+    if (tuner && signal.current(value === null ? null : readTuner(value, strings, chosen))) {
+      holdUntil.current = performance.now() + CHIME_HOLD;
+      chime();
+    }
+  };
+
   const stop = useCallback(() => {
     const previous = session.current;
     session.current = null;
@@ -48,11 +62,14 @@ export function PitchPanel({readKey, tuner}: Props) {
   async function start(lowest?: number) {
     const current: {release?: () => void} = {};
     session.current = current;
+    signal.current = inTuneSignal();
+    holdUntil.current = 0;
+    if (tuner) readyChime();
     setActive(true);
     setError('');
     try {
       const release = await listen(value => {
-        if (session.current === current) setHz(value);
+        if (session.current === current) heard.current(value);
       }, lowest);
       // Permission can arrive after Stop, dismissal or a new listening session.
       if (session.current !== current) release();
@@ -89,7 +106,7 @@ export function PitchPanel({readKey, tuner}: Props) {
       }
       dialog.current?.showModal();
     }}>{tuner && <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v7a4 4 0 0 0 8 0V3M12 14v7"/></svg></span>}{title}</button>
-    <dialog ref={dialog} className={tuner ? 'pitch-panel tuner' : 'pitch-panel'} aria-labelledby={titleId} onCancel={stop}
+    <dialog ref={dialog} className={tuner ? 'pitch-panel tuner' + (reading?.tune === 'good' ? ' in-tune' : '') : 'pitch-panel'} aria-labelledby={titleId} onCancel={stop}
       onClick={e => {
         if (e.target !== e.currentTarget) return;
         const box = e.currentTarget.getBoundingClientRect();
