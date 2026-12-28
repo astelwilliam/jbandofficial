@@ -65,22 +65,23 @@ export type StringPitch = {hz: number; slack: number};
 /**
  * Follows one string while it rings. Give it every pitch, and null for silence.
  * A fading low string leaves its octave ringing, which looks like another string that is too high. No two strings
- * of these instruments are an octave apart, so a jump of an octave is still the same string.
- * Once in tune, a string may drift 8 cents instead of 5, so the answer does not flicker.
+ * of these instruments are an octave apart, so an octave above anything heard in the last half second is still the same string.
+ * Once in tune, a string may drift 8 cents instead of 5, and one or two odd readings are skipped, so the answer does not flicker.
  */
 export function followString() {
-  let last = 0, silent = 0, good = false;
+  let recent: (number | null)[] = [], good: StringPitch | null = null, odd = 0;
   return (hz: number | null, strings: number[], chosen: number | null = null): StringPitch | null => {
-    if (hz === null) {
-      good = false;
-      if (++silent > 8) last = 0;
-      return null;
+    const heard = hz;
+    if (heard !== null && strings.length && recent.some(r => r !== null && Math.abs(1200 * Math.log2(heard / r) - 1200) < 50)) hz = heard / 2;
+    recent = [...recent, hz].slice(-8);
+    const pitch = hz === null ? null : {hz, slack: good ? 8 : 5};
+    if (pitch && readTuner(pitch.hz, strings, chosen, pitch.slack).tune === 'good') {
+      odd = 0;
+      return good = pitch;
     }
-    silent = 0;
-    if (last && strings.length && Math.abs(1200 * Math.log2(hz / last) - 1200) < 50) hz /= 2;
-    last = hz;
-    const slack = good ? 8 : 5;
-    good = readTuner(hz, strings, chosen, slack).tune === 'good';
-    return {hz, slack};
+    if (pitch && good && ++odd <= 2) return good;
+    good = null;
+    odd = 0;
+    return pitch;
   };
 }

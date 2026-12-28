@@ -104,17 +104,22 @@ describe('following one string', () => {
   };
   it('still goes to the next string, and hears a slack string being tightened', () => {
     expect(names([40, 45, 50, 55, 59, 64, 40, 59, 40, 64])).toEqual(['E40', 'A45', 'D50', 'G55', 'B59', 'E64', 'E40', 'B59', 'E40', 'E64']);
+    expect(names([40, 47, 47, 47])).toEqual(['E40', 'E40', 'E40', 'A47']);
     expect(names([57, 57.5, 58, 58.5, 59]).at(0)).toBe('G57');
   });
   it('remembers the string through a short gap, not a long one', () => {
     expect(names([40, null, 52]).at(-1)).toBe('E40');
     expect(names([40, ...Array(9).fill(null), 52]).at(-1)).toBe('D52');
   });
+  it('is not thrown off by one odd reading during the change', () => {
+    for (const odd of [40.7, 39.2, 43, 47, 51]) expect(names([40, 40, odd, 52, 52, ...Array(30).fill(52)]).at(-1)).toBe('E40');
+  });
   it('leaves octaves alone for any other instrument', () => expect(names([60, 72], [])).toEqual(['C60', 'C72']));
   it('does not flicker at the edge', () => {
     const follow = followString(), list = strings('guitar');
     const tune = (cents: number) => { const p = follow(pitchOf(55, cents), list)!; return readTuner(p.hz, list, null, p.slack).tune; };
     expect([-7, -5, -6, -4, -7, -5, -8].map(tune)).toEqual(['low', 'good', 'good', 'good', 'good', 'good', 'good']);
-    expect([-9, -7, -5].map(tune)).toEqual(['low', 'low', 'good']);
+    expect([-9, -7, 40, 1].map(tune)).toEqual(['good', 'good', 'good', 'good']);
+    expect([-9, -9, -9, -7, -5].map(tune)).toEqual(['good', 'good', 'low', 'low', 'good']);
   });
 });
