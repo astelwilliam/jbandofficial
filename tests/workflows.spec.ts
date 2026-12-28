@@ -1,3 +1,6 @@
+import {chordWays} from '../src/chords';
+import {notesFor} from '../src/sound';
+
 import {test,expect,Page} from '@playwright/test';
 
 type Row = Record<string,any>;
@@ -880,4 +883,50 @@ test('Failed Save song stays visible and keeps edits midway through a long song'
   await expect(error).toBeInViewport({ratio:1});
   await expect(page.getByLabel('Artist')).toHaveValue('Updated artist');
   await page.screenshot({path:info.outputPath('conflict.png')});
+});
+
+for (const [width, height] of [[320,568],[360,740],[390,844],[740,360],[844,390],[1280,820]]) test('ways to play at ' + width, async ({page}) => {
+  await page.setViewportSize({width, height});
+  await page.addInitScript(() => {
+    const w = window as unknown as {heard: number[]}; w.heard = [];
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (when) { w.heard.push(Math.round(69 + 12 * Math.log2(this.frequency.value / 440))); start.call(this, when); };
+  });
+  const heard = () => page.evaluate(() => (window as unknown as {heard: number[]}).heard.splice(0));
+  await mockBackend(page); await login(page);
+  await addSong(page, 'Practice', 'G    C    D/F#    Bm7');
+  await page.getByRole('button', {name: /Original.*C/}).click();
+  const panel = page.getByRole('dialog'), buttons = panel.locator('.ways button');
+  for (const name of ['G', 'D/F#', 'Bm7']) {
+    await page.locator('.sheet').getByText(name, {exact:true}).click();
+    for (const ins of ['Guitar', 'Piano', 'Bass'] as const) {
+      const id = ins.toLowerCase() as 'guitar' | 'piano' | 'bass', ways = chordWays(name, id);
+      await panel.getByText(ins, {exact:true}).click();
+      await expect(buttons).toHaveText(ways.map((_, i) => String(i + 1)));
+      await expect(buttons.first()).toHaveAttribute('aria-pressed', 'true');
+      const sizes = new Set<string>();
+      for (const [i, way] of ways.entries()) {
+        await buttons.nth(i).click();
+        await expect(panel.locator('.ways [aria-pressed=true]')).toHaveText(String(i + 1));
+        expect(await heard()).toEqual([]);
+        if (id === 'guitar') await expect(panel.locator('svg')).toHaveAttribute('aria-label', 'Low to high: ' + way.guitar!.frets.map(f => f ?? 'mute').join(', '));
+        if (id === 'bass') await expect(panel.locator('.diagram')).toContainText(`${'EADG'[way.bass.string]} string · ${way.bass.fret ? 'Fret ' + way.bass.fret : 'Open'}`);
+        if (id === 'piano') expect(await panel.locator('rect[fill="#ff8eaa"]').count()).toBe(way.piano.right.length);
+        await panel.getByText('Hear it').click();
+        expect(await heard()).toEqual(notesFor(way, id));
+        await expect(panel.getByRole('alert')).toHaveCount(0);
+        await expect(panel.getByText('Hear it')).toBeInViewport({ratio:1});
+        expect(await panel.evaluate(el => [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth])).toEqual([0, 0]);
+        sizes.add(JSON.stringify(await panel.locator('svg').boundingBox()));
+      }
+      expect(sizes.size).toBe(1);
+      const box = (await buttons.first().boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44); expect(box.width).toBeGreaterThanOrEqual(30);
+    }
+    await panel.getByText('Close').click();
+  }
+  // a new chord always opens on its usual way
+  await page.locator('.sheet').getByText('C', {exact:true}).click();
+  await buttons.nth(2).click(); await panel.getByText('Piano', {exact:true}).click();
+  await expect(buttons.first()).toHaveAttribute('aria-pressed', 'true');
 });

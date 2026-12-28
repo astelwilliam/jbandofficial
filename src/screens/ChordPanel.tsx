@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import type {ChordGuide, GuitarShape} from '../chords';
+import {chordWays, type ChordGuide, type GuitarShape} from '../chords';
 import {playChord, type Instrument} from '../sound';
 
 const range = (n: number) => Array.from({length: n}, (_, i) => i);
@@ -25,9 +25,9 @@ function Guitar({shape}: {shape: GuitarShape}) {
   </>;
 }
 
-function Piano({left, right}: ChordGuide['piano']) {
+function Piano({left, right, top}: ChordGuide['piano'] & {top: number}) {
   const first = Math.floor(left / 12) * 12;
-  const keys = range(Math.max(...right, 71) - first + 1).map(i => first+i);
+  const keys = range(Math.max(top, 71) - first + 1).map(i => first+i);
   const black = (n: number) => [1,3,6,8,10].includes(n % 12);
   const white = keys.filter(n => !black(n));
   const paint = (n: number) => n === left ? '#89d6ff' : right.includes(n) ? '#ff8eaa' : black(n) ? '#171216' : '#eee';
@@ -51,18 +51,21 @@ function Bass({note, string, fret}: ChordGuide['bass']) {
       </g>)}
       <circle cx={fret ? 20+38*fret : 26} cy={108-string*28} r={fret ? 10 : 6}/>
     </svg>
-    {note} · {string ? 'A' : 'E'} string · {fret ? 'Fret ' + fret : 'Open'}
+    {note} · {'EADG'[string]} string · {fret ? 'Fret ' + fret : 'Open'}
   </>;
 }
 
 export function ChordPanel({guide, initialInstrument, dismiss}: {guide: ChordGuide; initialInstrument: Instrument; dismiss: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [instrument, select] = useState<Instrument>(initialInstrument);
+  const [way, setWay] = useState(0);
   const [failed, setFailed] = useState(false);
+  const ways = chordWays(guide.name, instrument);
+  const shown = ways[way];
   useEffect(() => { dialog.current?.showModal(); }, []);
   function hear() {
     try {
-      playChord(guide, instrument);
+      playChord(shown, instrument);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -83,14 +86,20 @@ export function ChordPanel({guide, initialInstrument, dismiss}: {guide: ChordGui
     </div>
     <div className="instruments">
       {(['guitar','piano','bass'] as const).map(id =>
-        <button key={id} aria-pressed={instrument === id} onClick={() => select(id)}>{id[0].toUpperCase()+id.slice(1)}</button>)}
+        <button key={id} aria-pressed={instrument === id} onClick={() => { select(id); setWay(0); }}>{id[0].toUpperCase()+id.slice(1)}</button>)}
     </div>
     <div className="diagram">
-      {instrument === 'guitar' && (guide.guitar ? <Guitar shape={guide.guitar}/> : 'No guitar shape available')}
-      {instrument === 'piano' && <Piano {...guide.piano}/>}
-      {instrument === 'bass' && <Bass {...guide.bass}/>}
+      {instrument === 'guitar' && (shown.guitar ? <Guitar shape={shown.guitar}/> : 'No guitar shape available')}
+      {instrument === 'piano' && <Piano {...shown.piano} top={Math.max(...ways.flatMap(w => w.piano.right))}/>}
+      {instrument === 'bass' && <Bass {...shown.bass}/>}
     </div>
     {failed && <p role="alert">Sound is unavailable on this device.</p>}
-    <button className="primary full" disabled={instrument === 'guitar' && !guide.guitar} onClick={hear}>Hear it</button>
+    <div className="play">
+      {ways.length > 1 && <div className="ways" role="group" aria-label="Ways to play">
+        <span>Ways to play</span>
+        {ways.map((_, i) => <button key={i} aria-pressed={way === i} onClick={() => setWay(i)}>{i + 1}</button>)}
+      </div>}
+      <button className="primary full" disabled={instrument === 'guitar' && !guide.guitar} onClick={hear}>Hear it</button>
+    </div>
   </dialog>;
 }
