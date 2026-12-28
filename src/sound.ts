@@ -52,3 +52,28 @@ export function playChord(guide: ChordGuide, instrument: Instrument) {
   playing?.gain.setTargetAtTime(0, context.currentTime, 0.02);
   playing = schedule(context, notesFor(guide, instrument), instrument);
 }
+
+/** Milliseconds the tuner should ignore the microphone after chime(), which would hear the chime itself. */
+export const CHIME_HOLD = 900;
+
+/** Lets chime() play later. Call it from a tap: phones block sound that no tap started. */
+export function readyChime() {
+  context ??= new AudioContext();
+  if (context.state !== 'running') void context.resume();
+}
+
+/** Two short high notes that mean "in tune". */
+export function chime() {
+  if (!context) return;
+  for (const [pitch, after] of [[1319, 0], [1976, 0.11]]) {
+    const start = context.currentTime + after, end = start + 0.28;
+    const tone = context.createOscillator(), fade = context.createGain();
+    tone.frequency.value = pitch;
+    fade.gain.setValueAtTime(0, start);
+    fade.gain.linearRampToValueAtTime(0.35, start + 0.01);
+    fade.gain.exponentialRampToValueAtTime(0.001, end);
+    tone.connect(fade).connect(context.destination);
+    tone.start(start);
+    tone.stop(end);
+  }
+}

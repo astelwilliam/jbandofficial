@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {findPitch} from './pitch';
-import {TUNINGS, lowestFor, readTuner, stringName} from './tuner';
+import {TUNINGS, inTuneSignal, lowestFor, readTuner, stringName} from './tuner';
 
 const pitchOf = (note: number, cents = 0) => 440 * 2 ** ((note - 69 + cents / 100) / 12);
 const strings = (id: string) => TUNINGS.find(t => t.id === id)!.strings;
@@ -52,5 +52,22 @@ describe('hearing real strings', () => {
   it('does not take mains hum for a guitar string', () => {
     const hum = Float32Array.from({length: 4096}, (_, i) => Math.sin(2 * Math.PI * 50 * i / 44100) * 0.05);
     expect(findPitch(hum, 44100, lowestFor(strings('guitar')))).toBeNull();
+  });
+});
+
+describe('when to play the in-tune sound', () => {
+  const play = (steps: [note: number | null, cents: number, times: number][]) => {
+    const signal = inTuneSignal();
+    return steps.map(([note, cents, times]) => Array.from({length: times}, () =>
+      signal(note === null ? null : readTuner(pitchOf(note, cents), strings('guitar')))).filter(Boolean).length);
+  };
+  it('plays once when a string stays in tune, not for a quick pass', () => {
+    expect(play([[40, -30, 20], [40, 0, 7], [40, 20, 5], [40, 2, 100]])).toEqual([0, 0, 0, 1]);
+  });
+  it('does not repeat when the string fades, is played again or wobbles a little', () => {
+    expect(play([[40, 0, 20], [null, 0, 20], [40, 0, 20], [40, 7, 5], [40, 0, 20]])).toEqual([1, 0, 0, 0, 0]);
+  });
+  it('plays again for the next string, and after going out of tune', () => {
+    expect(play([[40, 0, 20], [45, 0, 20], [45, -25, 5], [45, 0, 20], [40, 0, 20]])).toEqual([1, 1, 0, 1, 1]);
   });
 });

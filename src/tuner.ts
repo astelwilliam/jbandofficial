@@ -37,3 +37,24 @@ export function readTuner(hz: number, strings: number[], chosen: number | null =
   const {name, octave} = noteAt(pitchOf(target));
   return {string, name, octave, cents, tune: cents < -5 ? 'low' : cents > 5 ? 'high' : 'good'};
 }
+
+/**
+ * Says when to play the in-tune sound: true once, after a string has stayed in tune for about half a second.
+ * It is ready again after another string, or after this one goes clearly out of tune. Give it every reading, and null for silence.
+ */
+export function inTuneSignal() {
+  let held = 0, last = '', done = '';
+  return (reading: TunerReading | null): boolean => {
+    if (!reading) {
+      held = 0;
+      return false;
+    }
+    const note = reading.name + reading.octave;
+    if (reading.tune !== 'good' || note !== last) held = 0;
+    last = note;
+    if (Math.abs(reading.cents) > 10 || note !== done) done = '';
+    if (reading.tune !== 'good' || ++held < 8 || done) return false;
+    done = note;
+    return true;
+  };
+}
