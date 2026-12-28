@@ -123,3 +123,11 @@ describe('following one string', () => {
     expect([-9, -9, -9, -7, -5].map(tune)).toEqual(['good', 'good', 'low', 'low', 'good']);
   });
 });
+
+describe('electric guitar', () => {
+  it('has the same strings as a guitar, with every peg on one side', () => {
+    const [guitar, electric] = ['guitar', 'electric'].map(id => TUNINGS.find(t => t.id === id)!);
+    expect(electric.strings).toEqual(guitar.strings);
+    expect([guitar.oneSide, electric.oneSide]).toEqual([undefined, true]);
+  });
+});

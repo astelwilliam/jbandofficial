@@ -1,11 +1,15 @@
 import {noteAt} from './pitch';
 
-/** Strings are note numbers (69 is A at 440 Hz) in the order they sit on the instrument. */
-export type Tuning = {id: string; name: string; strings: number[]};
+/**
+ * Strings are note numbers (69 is A at 440 Hz) in the order they sit on the instrument.
+ * oneSide is for a head with every peg on the same side.
+ */
+export type Tuning = {id: string; name: string; strings: number[]; oneSide?: boolean};
 
 /** The usual tuning of each instrument. "Any other" has no strings, so it goes to the nearest note. */
 export const TUNINGS: Tuning[] = [
   {id: 'guitar', name: 'Guitar', strings: [40, 45, 50, 55, 59, 64]},
+  {id: 'electric', name: 'Electric guitar', strings: [40, 45, 50, 55, 59, 64], oneSide: true},
   {id: 'bass', name: 'Bass', strings: [28, 33, 38, 43]},
   {id: 'bass5', name: '5-string bass', strings: [23, 28, 33, 38, 43]},
   {id: 'ukulele', name: 'Ukulele', strings: [67, 60, 64, 69]},
