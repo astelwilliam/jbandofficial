@@ -1,5 +1,5 @@
 import {CHIME_HOLD, chime, readyChime} from '../sound';
-import {TUNINGS, inTuneSignal, lowestFor, readTuner, stringName} from '../tuner';
+import {TUNINGS, followString, inTuneSignal, lowestFor, readTuner, stringName, type StringPitch} from '../tuner';
 import {useId, useCallback, useEffect, useRef, useState} from 'react';
 import {usesFlats} from '../music';
 import {listen, noteAt} from '../pitch';
@@ -20,21 +20,23 @@ export function PitchPanel({readKey, tuner}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const session = useRef<{release?: () => void} | null>(null);
   const [active, setActive] = useState(false);
-  const [hz, setHz] = useState<number | null>(null);
+  const [pitch, setPitch] = useState<StringPitch | null>(null);
   const [error, setError] = useState('');
-  const reading = tuner && hz !== null ? readTuner(hz, strings, chosen) : null;
-  const note = reading ?? (hz === null ? null : noteAt(hz, usesFlats(readKey ?? 'C')));
+  const reading = tuner && pitch ? readTuner(pitch.hz, strings, chosen, pitch.slack) : null;
+  const note = reading ?? (pitch && noteAt(pitch.hz, usesFlats(readKey ?? 'C')));
   const messages = !tuner ? feedback : strings.length ? stringFeedback : otherFeedback;
   const prompt = !tuner ? 'Sing or play one note' : strings.length ? 'Play one string' : 'Play one note';
 
   const signal = useRef(inTuneSignal());
+  const follow = useRef(followString());
   const holdUntil = useRef(0);
   const heard = useRef<(value: number | null) => void>(() => {});
   heard.current = value => {
     // The microphone hears the chime too, so keep the last reading until it is over.
     if (performance.now() < holdUntil.current) return;
-    setHz(value);
-    if (tuner && signal.current(value === null ? null : readTuner(value, strings, chosen))) {
+    const next = tuner ? follow.current(value, strings, chosen) : value === null ? null : {hz: value, slack: 0};
+    setPitch(next);
+    if (tuner && signal.current(next && readTuner(next.hz, strings, chosen, next.slack))) {
       holdUntil.current = performance.now() + CHIME_HOLD;
       chime();
     }
@@ -45,7 +47,7 @@ export function PitchPanel({readKey, tuner}: Props) {
     session.current = null;
     previous?.release?.();
     setActive(false);
-    setHz(null);
+    setPitch(null);
   }, []);
 
   useEffect(() => {
@@ -63,6 +65,7 @@ export function PitchPanel({readKey, tuner}: Props) {
     const current: {release?: () => void} = {};
     session.current = current;
     signal.current = inTuneSignal();
+    follow.current = followString();
     holdUntil.current = 0;
     if (tuner) readyChime();
     setActive(true);

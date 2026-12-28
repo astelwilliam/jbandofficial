@@ -1016,3 +1016,62 @@ test('Check my pitch stays quiet and keeps its usual colour', async ({page}) => 
   expect(await sounds()).toEqual([]);
   await expect(panel).not.toHaveClass(/in-tune/);
 });
+
+async function playTestTone(page: Page, hz: number) {
+  await page.evaluate(value => {
+    (window as unknown as TunerWindow).tone.frequency.value = value;
+  }, hz);
+}
+
+test('a fading low E stays green and the tuner follows the next strings', async ({page}) => {
+  await mockBackend(page);
+  await mockPitch(page);
+  await login(page);
+  await page.getByRole('button', {name:'Tuner'}).click();
+  const panel = page.getByRole('dialog', {name:'Tuner'});
+  const note = panel.locator('.pitch-note');
+  const status = panel.getByRole('status');
+  const watch = () => panel.evaluate(async el => {
+    const readings = new Set<string>();
+    const end = performance.now() + 1500;
+    while (performance.now() < end) {
+      readings.add([el.querySelector('.pitch-note')!.textContent,
+        el.querySelector('[role=status]')!.textContent, el.classList.contains('in-tune')].join('/'));
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    return [...readings];
+  });
+  await panel.getByText('Start listening').click();
+  await playTestTone(page, 82.41);
+  await expect(note).toHaveText('E2');
+  await expect(status).toHaveText('In tune');
+  // Let the chime and microphone hold finish before only the octave remains.
+  await page.waitForTimeout(2500);
+  await playTestTone(page, 164.82);
+  expect(await watch()).toEqual(['E2/In tune/true']);
+
+  for (const [hz, name] of [[110,'A2'], [146.83,'D3'], [196,'G3'], [246.94,'B3'], [329.63,'E4']] as const) {
+    await playTestTone(page, hz);
+    await expect(note).toHaveText(name);
+    await expect(status).toHaveText('In tune');
+  }
+  await page.waitForTimeout(2300);
+  await playTestTone(page, 329.63 * 2 ** (-7 / 1200));
+  expect(await watch()).toEqual(['E4/In tune/true']);
+  await playTestTone(page, 329.63 * 2 ** (-12 / 1200));
+  await expect(status).toHaveText('Too low, tighten');
+  await expect(panel).not.toHaveClass(/in-tune/);
+});
+
+test('Check my pitch follows a singer up an octave', async ({page}) => {
+  await mockBackend(page);
+  await mockPitch(page);
+  await login(page);
+  await page.getByRole('button', {name:'Check my pitch'}).first().click();
+  const panel = page.getByRole('dialog');
+  await panel.getByText('Start listening').click();
+  for (const [hz, name] of [[220,'A3'], [440,'A4']] as const) {
+    await playTestTone(page, hz);
+    await expect(panel.locator('.pitch-note')).toHaveText(name);
+  }
+});
