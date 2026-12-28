@@ -27,15 +27,15 @@ export const stringName = (note: number) => noteAt(pitchOf(note)).name;
  */
 export type TunerReading = {string: number | null; name: string; octave: number; cents: number; tune: 'low' | 'good' | 'high'};
 
-/** Compares a heard pitch with the chosen string, or with the nearest one when none is chosen. Within 5 cents is in tune. */
-export function readTuner(hz: number, strings: number[], chosen: number | null = null): TunerReading {
+/** Compares a heard pitch with the chosen string, or with the nearest one when none is chosen. Within slack cents is in tune. */
+export function readTuner(hz: number, strings: number[], chosen: number | null = null, slack = 5): TunerReading {
   const heard = 69 + 12 * Math.log2(hz / 440);
   const nearest = strings.reduce((best, note, i) => Math.abs(note - heard) < Math.abs(strings[best] - heard) ? i : best, 0);
   const string = strings.length ? chosen ?? nearest : null;
   const target = string === null ? Math.round(heard) : strings[string];
   const cents = Math.round((heard - target) * 100) + 0; // + 0 turns -0 into 0
   const {name, octave} = noteAt(pitchOf(target));
-  return {string, name, octave, cents, tune: cents < -5 ? 'low' : cents > 5 ? 'high' : 'good'};
+  return {string, name, octave, cents, tune: cents < -slack ? 'low' : cents > slack ? 'high' : 'good'};
 }
 
 /**
@@ -56,5 +56,31 @@ export function inTuneSignal() {
     if (reading.tune !== 'good' || ++held < 8 || done) return false;
     done = note;
     return true;
+  };
+}
+
+/** A heard pitch, and how many cents off still counts as in tune. Pass both to readTuner(). */
+export type StringPitch = {hz: number; slack: number};
+
+/**
+ * Follows one string while it rings. Give it every pitch, and null for silence.
+ * A fading low string leaves its octave ringing, which looks like another string that is too high. No two strings
+ * of these instruments are an octave apart, so a jump of an octave is still the same string.
+ * Once in tune, a string may drift 8 cents instead of 5, so the answer does not flicker.
+ */
+export function followString() {
+  let last = 0, silent = 0, good = false;
+  return (hz: number | null, strings: number[], chosen: number | null = null): StringPitch | null => {
+    if (hz === null) {
+      good = false;
+      if (++silent > 8) last = 0;
+      return null;
+    }
+    silent = 0;
+    if (last && strings.length && Math.abs(1200 * Math.log2(hz / last) - 1200) < 50) hz /= 2;
+    last = hz;
+    const slack = good ? 8 : 5;
+    good = readTuner(hz, strings, chosen, slack).tune === 'good';
+    return {hz, slack};
   };
 }
