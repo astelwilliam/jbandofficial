@@ -117,28 +117,56 @@ main > .error {position:sticky; top:calc(10px + env(safe-area-inset-top)); z-ind
 .round::after {width:3px; height:16px}
 
 nav svg {width:20px; height:20px; vertical-align:-2px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round}
-.tuner {padding-inline:16px}
-.tuner label {display:flex; align-items:center; gap:14px; margin:8px 0 0}
-.tuner select {flex:1; min-width:0; margin:0; padding:8px; font-size:16px; font-weight:400}
-.tuner-strings {display:flex; gap:4px; margin-top:12px}
-.tuner-strings button {flex:1; min-width:0; padding:0; border-radius:10px}
-.tuner-strings [aria-current=true] {background:#662037; border-color:#ffacc1}
-.tuner-strings [aria-pressed=true] {background:#f6b4c4; color:#260911; font-weight:700; text-decoration:underline; text-underline-offset:4px}
-.in-tune {background:#0d3b27; border-color:#6bd9a0; box-shadow:0 0 0 3px #6bd9a0}
-.in-tune .pitch-note, .in-tune .pitch-note small, .in-tune [role=status] {color:#7df0b4}
-.in-tune [role=status] {font-weight:700}
-.in-tune [role=status]::before {content:'✓ ' / ''}
-.in-tune .pitch-scale i {background:#7df0b4}
-.in-tune .tuner-strings [aria-current=true] {background:#6bd9a0; border-color:#6bd9a0; color:#06281a}
-.tuner .pitch-scale {background:linear-gradient(to right,#67535b 45%,#6bd9a0 45% 55%,#67535b 55%)}
-@media (max-height:450px) {
-  .tuner {max-height:99dvh; padding-block:0 3px}
-  .tuner label, .tuner-strings {margin-top:2px}
-  .tuner select {min-height:40px}
-  .tuner .pitch-note {font-size:36px; line-height:1.1}
-  .tuner .pitch-scale {margin-top:10px}
-  .tuner .pitch-labels {margin-top:4px}
-  .tuner p {margin:2px 0}
-}
-
 .saved-links > div {scroll-margin-bottom:calc(160px + env(safe-area-inset-bottom))}
+
+/* Tuner page */
+.app:has(.tuner-page) .status {margin-bottom:10px}
+main:has(.tuner-page) {padding-bottom:20px}
+.tuner-page {text-align:center}
+.tuner-page h1 {margin:0; font-size:34px}
+.tuner-page select {width:auto; max-width:60%; margin:0; padding:8px 12px; min-height:44px; font-size:16px}
+.tuner-meter {position:relative; height:clamp(86px,16dvh,150px); margin-top:14px; padding-top:44px; border:1px solid #ffffff16; border-radius:18px; overflow:hidden;
+  background:linear-gradient(90deg,transparent calc(50% - 1px),#ffffff50 calc(50% - 1px) calc(50% + 1px),transparent calc(50% + 1px)),linear-gradient(90deg,transparent 45.8%,#6bd9a02b 45.8% 54.2%,transparent 54.2%),repeating-linear-gradient(90deg,#ffffff0b 0 1px,transparent 1px 10%),linear-gradient(120deg,#1a1517,#100e0f)}
+.tuner-meter svg {display:block; width:100%; height:100%}
+.tuner-meter line {stroke:#ef9fb3; stroke-width:3; vector-effect:non-scaling-stroke; stroke-linecap:round}
+.tuner-meter line.ok {stroke:#6bd9a0}
+.tuner-meter .side {position:absolute; left:14px; top:10px; font-size:12px; color:#baaeb2}
+.tuner-meter .high {left:auto; right:14px}
+.bubble {position:absolute; top:4px; display:grid; place-items:center; width:38px; height:38px; margin-left:-19px; border:2px solid #ef9fb3; border-radius:50%; background:#1a1014; font-size:14px; transition:left .09s linear}
+.good .bubble {background:#6bd9a0; border-color:#6bd9a0; color:#06281a; font-size:20px}
+.good .tuner-meter {border-color:#6bd9a0; box-shadow:0 0 0 2px #6bd9a0,0 0 40px #6bd9a045}
+.tuner-note {font-size:52px; font-weight:800; line-height:1; margin-top:12px}
+.tuner-note small {font-size:.4em; color:#efb6c3}
+.tuner-page [role=status], .tuner-page [role=alert] {margin:6px 0 4px; font-size:15px}
+.good .tuner-note, .good .tuner-note small, .good [role=status] {color:#7df0b4}
+.good [role=status] {font-weight:700}
+.tuner-head {position:relative; width:min(100%,330px); height:clamp(262px,calc(100dvh - 565px),380px); margin:0 auto}
+.tuner-head svg {height:100%; max-width:calc(100% - 100px); overflow:visible}
+.one-side svg {transform:translateX(30px)}
+.tuner-head .wood {fill:url(#tuner-wood); stroke:#f3c4cf; stroke-width:2.5}
+.peg path {stroke:#8d7f84; stroke-width:5; fill:none}
+.peg rect {fill:#b9adb1}
+.peg.now rect {fill:#ffb9c8} .peg.good rect {fill:#6bd9a0}
+.nut {stroke:#f5e6ea; stroke-width:5}
+.string path {fill:none; stroke:#d8c6cb}
+.string circle {fill:#e9dde0; stroke:#4b0a1c; stroke-width:2}
+.string.now path {stroke:#ffb9c8; stroke-width:3.5} .string.good path {stroke:#6bd9a0}
+.tuner-head button {position:absolute; width:44px; height:44px; min-height:0; margin-top:-22px; padding:0; border:2px solid #ffffff38; border-radius:50%; background:#1a1014; font-weight:700}
+.tuner-head [aria-current=true] {border-color:#ffb9c8; background:#662037}
+.tuner-head .done {border-color:#6bd9a0; color:#7df0b4}
+.tuner-head .done::after {content:'✓' / ''; position:absolute; right:-5px; top:-5px; width:18px; height:18px; border-radius:50%; background:#6bd9a0; color:#06281a; font-size:12px; line-height:18px}
+.tuner-head [aria-pressed=true] {background:#f6b4c4; border-color:#f6b4c4; color:#260911}
+.good .tuner-head [aria-current=true] {background:#6bd9a0; border-color:#6bd9a0; color:#06281a}
+.tuner-page .full {position:relative; margin:12px auto 0; max-width:330px; display:block; box-shadow:0 0 0 6px #000}
+.tuner-page .tuner-head + .full {margin-top:-26px}
+.tuner-page .hint {margin:8px 0 0}
+@media (max-height:800px) {
+  .app:has(.tuner-page) .status {display:none}
+  .app:has(.tuner-page) .top {padding-top:calc(12px + env(safe-area-inset-top)); padding-bottom:10px}
+  .tuner-meter {margin-top:10px; height:88px}
+  .tuner-note {font-size:40px; margin-top:8px}
+  .tuner-page [role=status], .tuner-page [role=alert] {margin:4px 0 0}
+  .tuner-head {height:clamp(262px,calc(100dvh - 420px),380px)}
+  .tuner-page .full {padding:12px}
+  .tuner-page .tuner-head + .full {margin-top:-42px}
+}

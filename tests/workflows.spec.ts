@@ -631,26 +631,36 @@ for (const width of [360,390,1280]) test('Centered add buttons at ' + width, asy
   }
 });
 
-for (const [width,height] of [[320,640],[360,740],[390,844],[1280,800],[568,320]]) {
-  test('Tuner layout at ' + width, async ({page},info) => {
+for (const [width,height] of [[320,640],[360,640],[360,690],[844,390],[360,740],[390,844],[1280,800],[568,320]]) {
+  test('Tuner layout at ' + width + 'x' + height, async ({page},info) => {
     await page.setViewportSize({width,height});
     await mockBackend(page);
     await mockPitch(page);
     await login(page);
     await page.getByRole('button',{name:'Tuner'}).click();
-    const panel = page.getByRole('dialog',{name:'Tuner'});
+    const panel = page.locator('.tuner-page');
     await expect(panel.getByLabel('Instrument')).toHaveValue('guitar');
     await expect(panel.getByRole('status')).toHaveText('Play one string');
     const strings = panel.getByRole('group').getByRole('button');
     await expect(strings).toHaveText(['E','A','D','G','B','E']);
-    expect(await strings.evaluateAll(nodes => new Set(nodes.map(n => n.getBoundingClientRect().top)).size)).toBe(1);
+    expect(await strings.evaluateAll(nodes => new Set(nodes.map(n => n.getBoundingClientRect().top)).size)).toBe(3);
+    const start = panel.getByText('Start listening');
+    const nav = page.locator('nav');
+    await expect(nav).toBeInViewport({ratio:1});
+    if (height >= 690) {
+      await expect(start).toBeInViewport({ratio:1});
+      const box = (await start.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual((await nav.boundingBox())!.y);
+    }
+    await start.click({trial:true});
     expect(await page.evaluate(() => (window as any).track)).toBeUndefined();
     await panel.getByText('Start listening').click();
     await page.evaluate(() => { (window as any).tone.frequency.value = 110; });
     await expect(panel.getByRole('status')).toHaveText('In tune');
     await expect(strings.nth(1)).toHaveAttribute('aria-current','true');
     await expect(strings.nth(1)).toHaveAttribute('aria-pressed','false');
-    await expect(panel.locator('.pitch-note')).toHaveText('A2');
+    await expect(panel.locator('.tuner-note')).toHaveText('A2');
+    await panel.getByText('Nothing is recorded.').scrollIntoViewIfNeeded();
     await expect(panel.getByText('Nothing is recorded.')).toBeInViewport({ratio:1});
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
     await page.screenshot({path:info.outputPath('tuner-' + width + '.png')});
@@ -664,7 +674,7 @@ test('Tuner locks a string, returns to automatic and restarts for new instrument
   await mockPitch(page);
   await login(page);
   await page.getByRole('button',{name:'Tuner'}).click();
-  const panel = page.getByRole('dialog');
+  const panel = page.locator('.tuner-page');
   const instrument = panel.getByLabel('Instrument');
   const status = panel.getByRole('status');
   const strings = panel.getByRole('group').getByRole('button');
@@ -675,7 +685,7 @@ test('Tuner locks a string, returns to automatic and restarts for new instrument
   await strings.first().click();
   await expect(strings.first()).toHaveAttribute('aria-pressed','true');
   await expect(status).toHaveText('Too high, loosen');
-  expect(await panel.locator('.pitch-scale i').evaluate(el => el.style.left)).toBe('100%');
+  expect(await panel.locator('.bubble').evaluate(el => el.style.left)).toBe('92%');
   await strings.last().click();
   await expect(status).toHaveText('Too low, tighten');
   await strings.last().click();
@@ -705,16 +715,15 @@ test('Tuner follows Bass and releases the microphone on dismissal and background
   await page.getByRole('button',{name:'Bass',exact:true}).click();
   await page.locator('.back').click();
   const open = page.getByRole('button',{name:'Tuner'});
-  const panel = page.getByRole('dialog');
-  for (const exit of ['Close','Escape','outside','hidden','pagehide']) {
+  const panel = page.locator('.tuner-page');
+  for (const exit of ['Home','Songs','Settings','hidden','pagehide']) {
     await open.click();
     await expect(panel.getByLabel('Instrument')).toHaveValue('bass');
     await panel.getByText('Start listening').click();
     const track = await page.evaluateHandle(() => (window as any).track);
     expect(await track.evaluate(t => t.readyState)).toBe('live');
-    if (exit === 'Close') await panel.getByText('Close').click();
-    if (exit === 'Escape') await page.keyboard.press('Escape');
-    if (exit === 'outside') await page.mouse.click(4,4);
+    if (exit === 'Settings') await page.getByRole('button',{name:'Settings'}).click();
+    if (exit === 'Home' || exit === 'Songs') await page.locator('nav').getByText(exit).click();
     if (exit === 'hidden') await page.evaluate(() => {
       Object.defineProperty(document,'hidden',{value:true,configurable:true});
       document.dispatchEvent(new Event('visibilitychange'));
@@ -722,7 +731,7 @@ test('Tuner follows Bass and releases the microphone on dismissal and background
     });
     if (exit === 'pagehide') await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     await expect.poll(() => track.evaluate(t => t.readyState)).toBe('ended');
-    if (exit === 'hidden' || exit === 'pagehide') await panel.getByText('Close').click();
+    if (exit === 'hidden' || exit === 'pagehide') await page.locator('nav').getByText('Home').click();
     await expect(panel).toBeHidden();
   }
   await page.evaluate(() => {
@@ -733,7 +742,7 @@ test('Tuner follows Bass and releases the microphone on dismissal and background
   });
   await open.click();
   await panel.getByText('Start listening').click();
-  await panel.getByText('Close').click();
+  await page.locator('nav').getByText('Home').click();
   const previous = await page.evaluateHandle(() => (window as any).track);
   await page.evaluate(() => (window as any).allow());
   await expect.poll(() => page.evaluate(old => (window as any).track !== old && (window as any).track.readyState === 'ended',previous)).toBe(true);
@@ -752,7 +761,7 @@ for (const [width,height] of [[320,568],[360,740],[390,844],[844,390],[1280,800]
     const {store} = await seedTunerSong(page);
     const nav = page.locator('nav');
     const menu = nav.locator(':scope > button');
-    const panel = page.getByRole('dialog',{name:'Tuner'});
+    const panel = page.locator('.tuner-page');
     const tuner = page.getByRole('button',{name:'Tuner',exact:true});
     for (const tab of ['Home','Songs','Calendar','Programs']) {
       await menu.filter({hasText:tab}).click();
@@ -769,22 +778,29 @@ for (const [width,height] of [[320,568],[360,740],[390,844],[844,390],[1280,800]
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await tuner.click();
       await expect(panel).toBeVisible();
+      await panel.getByText('Nothing is recorded.').scrollIntoViewIfNeeded();
       await expect(panel.getByText('Nothing is recorded.')).toBeInViewport({ratio:1});
       const p = (await panel.boundingBox())!;
       expect(Math.abs(p.x+p.width/2-width/2)).toBeLessThan(2);
-      expect(Math.abs(p.y+p.height/2-height/2)).toBeLessThan(2);
+      await expect(tuner).toHaveClass('active');
       if (tab==='Home') await page.screenshot({path:info.outputPath(`panel-${width}.png`)});
-      await panel.getByText('Close').click();
+      await menu.filter({hasText:tab}).click();
       await expect(menu.filter({hasText:tab})).toHaveClass('active');
       if (tab==='Home') await page.screenshot({path:info.outputPath(`home-${width}.png`)});
     }
     await menu.filter({hasText:'Songs'}).click();
     await page.getByRole('button',{name:'Edit Open Skies'}).click();
     await page.getByLabel('Song title').fill('Not saved yet');
-    await tuner.click(); await panel.getByText('Close').click();
+    let prompt = '';
+    page.once('dialog', d => { prompt = d.message(); return d.dismiss(); });
+    await tuner.click();
+    expect(prompt).toBe('Discard unsaved changes?');
+    await expect(panel).toBeHidden();
     await expect(page.getByLabel('Song title')).toHaveValue('Not saved yet');
     expect(store.songs[0].title).toBe('Open Skies');
     page.once('dialog', d => d.accept());
+    await tuner.click();
+    await expect(panel).toBeVisible();
     await menu.filter({hasText:'Songs'}).click();
     await page.getByRole('button',{name:/Open Open Skies/}).click();
     await expect(page.locator('.reader h1')).toHaveText('Open Skies');
@@ -802,9 +818,9 @@ test('Menu tuner follows Bass in Settings, program details and the program edito
   const menu = page.locator('nav');
   async function checkBass() {
     await menu.getByRole('button',{name:'Tuner',exact:true}).click();
-    const panel = page.getByRole('dialog',{name:'Tuner'});
+    const panel = page.locator('.tuner-page');
     await expect(panel.getByLabel('Instrument')).toHaveValue('bass');
-    await page.keyboard.press('Escape');
+    await menu.getByText('Home').click();
     await expect(panel).toBeHidden();
   }
   await page.getByRole('button',{name:'Settings'}).click();
@@ -813,11 +829,16 @@ test('Menu tuner follows Bass in Settings, program details and the program edito
   await menu.getByRole('button',{name:/Programs/}).click();
   await page.getByText('Practice',{exact:true}).click();
   await checkBass();
+  await menu.getByText('Programs').click();
+  await page.getByText('Practice',{exact:true}).click();
   await page.getByRole('button',{name:'Edit program'}).click();
   await page.getByLabel('Program name').fill('Draft practice');
-  await checkBass();
+  page.once('dialog', d => d.dismiss());
+  await menu.getByText('Tuner').click();
   await expect(page.getByLabel('Program name')).toHaveValue('Draft practice');
   expect(store.programs[0].title).toBe('Practice');
+  page.once('dialog', d => d.accept());
+  await checkBass();
 });
 
 async function editLongSong(page: Page) {
@@ -964,7 +985,7 @@ for (const [width, height] of [[320,568],[360,740],[390,844],[568,320],[1280,800
     const sounds = await listenForChimes(page);
     const chime = [1319, 1976];
     await page.getByRole('button', {name:'Tuner'}).click();
-    const panel = page.getByRole('dialog', {name:'Tuner'});
+    const panel = page.locator('.tuner-page');
     const status = panel.getByRole('status');
     const tone = (hz: number) => page.evaluate(h => {
       const frequency = (window as unknown as TunerWindow).tone.frequency;
@@ -974,18 +995,18 @@ for (const [width, height] of [[320,568],[360,740],[390,844],[568,320],[1280,800
     await panel.getByText('Start listening').click();
     await tone(105);
     await expect(status).toHaveText('Too low, tighten');
-    await expect(panel).not.toHaveClass(/in-tune/);
+    await expect(panel).not.toHaveClass(/good/);
     expect(await sounds()).toEqual([]);
     await tone(110);
     await expect(status).toHaveText('In tune');
-    await expect(panel).toHaveCSS('background-color', 'rgb(13, 59, 39)');
+    await expect(status).toHaveCSS('color', 'rgb(125, 240, 180)');
     await expect.poll(sounds, {intervals:[25]}).toEqual(chime);
 
     const seen = await panel.evaluate(async el => {
       const readings = new Set<string>();
       const end = performance.now() + 1800;
       while (performance.now() < end) {
-        readings.add(el.querySelector('.pitch-note')!.textContent + '/' + el.classList.contains('in-tune'));
+        readings.add(el.querySelector('.tuner-note')!.textContent + '/' + el.classList.contains('good'));
         await new Promise(resolve => setTimeout(resolve, 20));
       }
       return [...readings];
@@ -994,15 +1015,15 @@ for (const [width, height] of [[320,568],[360,740],[390,844],[568,320],[1280,800
     expect(await sounds()).toEqual(chime);
     expect(await panel.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
     await tone(146.83);
-    await expect(panel.locator('.pitch-note')).toHaveText('D3');
+    await expect(panel.locator('.tuner-note')).toHaveText('D3');
     await expect.poll(sounds).toEqual([...chime, ...chime]);
     await tone(150);
     await expect(status).toHaveText('Too high, loosen');
-    await expect(panel).not.toHaveClass(/in-tune/);
+    await expect(panel).not.toHaveClass(/good/);
     await tone(146.83);
     await expect.poll(sounds).toEqual([...chime, ...chime, ...chime]);
     await panel.getByText('Stop').click();
-    await expect(panel).not.toHaveClass(/in-tune/);
+    await expect(panel).not.toHaveClass(/good/);
   });
 }
 
@@ -1014,7 +1035,7 @@ test('Check my pitch stays quiet and keeps its usual colour', async ({page}) => 
   await expect(panel).toContainText('In tune');
   await page.waitForTimeout(1200);
   expect(await sounds()).toEqual([]);
-  await expect(panel).not.toHaveClass(/in-tune/);
+  await expect(panel).not.toHaveClass(/good/);
 });
 
 async function playTestTone(page: Page, hz: number) {
@@ -1028,15 +1049,15 @@ test('a fading low E stays green and the tuner follows the next strings', async 
   await mockPitch(page);
   await login(page);
   await page.getByRole('button', {name:'Tuner'}).click();
-  const panel = page.getByRole('dialog', {name:'Tuner'});
-  const note = panel.locator('.pitch-note');
+  const panel = page.locator('.tuner-page');
+  const note = panel.locator('.tuner-note');
   const status = panel.getByRole('status');
   const watch = () => panel.evaluate(async el => {
     const readings = new Set<string>();
     const end = performance.now() + 1500;
     while (performance.now() < end) {
-      readings.add([el.querySelector('.pitch-note')!.textContent,
-        el.querySelector('[role=status]')!.textContent, el.classList.contains('in-tune')].join('/'));
+      readings.add([el.querySelector('.tuner-note')!.textContent,
+        el.querySelector('[role=status]')!.textContent, el.classList.contains('good')].join('/'));
       await new Promise(resolve => setTimeout(resolve, 20));
     }
     return [...readings];
@@ -1060,7 +1081,7 @@ test('a fading low E stays green and the tuner follows the next strings', async 
   expect(await watch()).toEqual(['E4/In tune/true']);
   await playTestTone(page, 329.63 * 2 ** (-12 / 1200));
   await expect(status).toHaveText('Too low, tighten');
-  await expect(panel).not.toHaveClass(/in-tune/);
+  await expect(panel).not.toHaveClass(/good/);
 });
 
 test('Check my pitch follows a singer up an octave', async ({page}) => {
@@ -1074,4 +1095,42 @@ test('Check my pitch follows a singer up an octave', async ({page}) => {
     await playTestTone(page, hz);
     await expect(panel.locator('.pitch-note')).toHaveText(name);
   }
+});
+
+test('Electric guitar has six pegs on one side and resets completed strings', async ({page}) => {
+  await page.setViewportSize({width:360, height:690});
+  await mockBackend(page);
+  await mockPitch(page);
+  await login(page);
+  await page.locator('nav').getByText('Tuner').click();
+  const panel = page.locator('.tuner-page');
+  const instrument = panel.getByLabel('Instrument');
+  await instrument.selectOption({label:'Electric guitar'});
+  const strings = panel.getByRole('group', {name:'Strings'}).getByRole('button');
+  await expect(strings).toHaveText(['E','A','D','G','B','E']);
+  const pegs = await strings.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+  for (const [i, peg] of pegs.entries()) {
+    expect(peg.right).toBeLessThan(180);
+    if (i) expect(peg.top).toBeLessThan(pegs[i-1].top);
+    await strings.nth(i).click({trial:true});
+  }
+  const ticks = panel.locator('.tuner-head .done');
+  await panel.getByText('Start listening').click();
+  await playTestTone(page, 110);
+  await expect(strings.nth(1)).toHaveAccessibleName('A, string 5, in tune');
+  await expect(ticks).toHaveText(['A']);
+  await playTestTone(page, 146.83);
+  await expect(ticks).toHaveText(['A','D']);
+  await panel.getByText('Stop').click();
+  await expect(ticks).toHaveCount(2);
+  await panel.getByText('Start listening').click();
+  await expect(ticks).toHaveCount(0);
+  await playTestTone(page, 110);
+  await expect(ticks).toHaveText(['A']);
+  await instrument.selectOption('guitar');
+  await expect(ticks).toHaveCount(0);
+  await expect(panel.locator('.one-side')).toHaveCount(0);
+  await page.locator('nav').getByText('Calendar').click();
+  await expect(panel).toBeHidden();
+  await expect.poll(() => page.evaluate(() => (window as any).track.readyState)).toBe('ended');
 });

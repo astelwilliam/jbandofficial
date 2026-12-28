@@ -46,12 +46,13 @@ export default function App() {
       {screen === 'calendar' && <Calendar band={band}/>}
       {screen === 'programs' && <Programs band={band}/>}
       {screen === 'detail' && <ProgramDetail band={band}/>}
+      {screen === 'tuner' && <PitchPanel tuner={band.profile === 'bass' ? 'bass' : 'guitar'}/>}
       {screen === 'programEdit' && <ProgramEdit band={band}/>}
       {screen === 'settings' && <Settings band={band}/>}
     </main>
     <nav>
       {tabs.map(([id, icon, label]) => <button key={id} className={screen === id ? 'active' : ''} onClick={() => go(id)}><span>{icon}</span>{label}</button>)}
-      <PitchPanel tuner={band.profile === 'bass' ? 'bass' : 'guitar'}/>
+      <button className={screen === 'tuner' ? 'active' : ''} onClick={() => go('tuner')}><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v7a4 4 0 0 0 8 0V3M12 14v7"/></svg></span>Tuner</button>
     </nav>
   </div>;
 }
