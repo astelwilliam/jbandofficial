@@ -53,8 +53,8 @@ export function playChord(guide: ChordGuide, instrument: Instrument) {
   playing = schedule(context, notesFor(guide, instrument), instrument);
 }
 
-/** Milliseconds the tuner should ignore the microphone after chime(), which would hear the chime itself. */
-export const CHIME_HOLD = 900;
+/** Milliseconds the tuner should ignore the microphone after chime(), which would hear the chime itself. Bluetooth speakers play it up to half a second late. */
+export const CHIME_HOLD = 1400;
 
 /** Lets chime() play later. Call it from a tap: phones block sound that no tap started. */
 export function readyChime() {
